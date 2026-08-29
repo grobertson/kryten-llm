@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-08-28
+
+### Added
+
+- **Round-robin extractor providers.** New `extractor.llm.round_robin` (default `false`)
+  rotates the starting provider on each extractor call to spread inference load evenly
+  across the configured provider pool.
+
+### Changed
+
+- Prompt templates: wrap chat-history / media / fact-extraction context in fenced blocks
+  and tidy wording (`system`, `trigger`, `media_change`, `fact_extraction`) for cleaner
+  model input.
+
 ## [0.11.0] - 2026-08-28
 
 ### Added

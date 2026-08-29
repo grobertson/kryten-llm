@@ -63,3 +63,12 @@ Thumbs.db
 
 # Runtime configs (local only; keep config.example.* tracked)
 config.yaml
+
+# Seed / checkpoint data (memory seeding from logs)
+*.ckpt.json
+
+# Local report / scratch artifacts
+emote-usage-report.md
+emote-usage.xlsx
+motd_markup.html
+black_diff.txt
