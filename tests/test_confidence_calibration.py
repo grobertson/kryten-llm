@@ -12,9 +12,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from tests.eval.harness import EvalFact, FakeEmbedder, FakeStore, make_provider, seed_store
-from tests.eval.scorers import CalibrationReport, score_calibration
-
+from tests.eval.harness import FakeEmbedder, FakeStore, make_provider
+from tests.eval.scorers import score_calibration
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Helpers

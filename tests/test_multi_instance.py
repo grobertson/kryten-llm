@@ -15,11 +15,8 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import MagicMock
 
-import pytest
-
-from tests.eval.harness import EvalFact, FakeEmbedder, FakeStore, make_provider, seed_store
 from kryten_llm.components.context.base import ContextRequest
-
+from tests.eval.harness import EvalFact, FakeEmbedder, FakeStore, make_provider, seed_store
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Helpers
@@ -248,7 +245,6 @@ class TestStoreModeProperty:
 
     def test_metrics_emit_store_mode(self):
         """MetricsServer._emit_component_metrics includes llm_memory_store_mode."""
-        from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
         from kryten_llm.components.metrics_server import MetricsServer
 
         # Build a minimal provider with FakeStore.

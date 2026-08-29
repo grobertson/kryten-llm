@@ -10,7 +10,6 @@ import pytest
 from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
 from kryten_llm.models.config import RetrievalBoostConfig
 
-
 # ---------------------------------------------------------------------------
 # REQ-405, REQ-406, REQ-409: _recency_factor with half-life
 # ---------------------------------------------------------------------------

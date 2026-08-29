@@ -7,8 +7,7 @@ import math
 import pytest
 
 from kryten_llm.components.memory.retention import CompactionSweeper
-from tests.eval.harness import FakeEmbedder, FakeStore, seed_store, EvalFact
-
+from tests.eval.harness import FakeStore
 
 # ---------------------------------------------------------------------------
 # Helpers: construct near-duplicate and distinct vectors deterministically

@@ -71,6 +71,8 @@ class LLMManager:
         """
         self.config = config
         self.providers: Dict[str, LLMProvider] = {}
+        self._round_robin: bool = False
+        self._rr_offset: int = 0
         self._load_providers()
 
         logger.info(
@@ -84,6 +86,7 @@ class LLMManager:
         providers: Dict[str, LLMProvider],
         provider_priority: Optional[List[str]] = None,
         retry_strategy: Optional[RetryStrategy] = None,
+        round_robin: bool = False,
     ) -> "LLMManager":
         """Build an *isolated* extractor manager (Phase 7f, REQ-001/REQ-002).
 
@@ -96,13 +99,16 @@ class LLMManager:
             providers: Dedicated extractor provider map.
             provider_priority: Optional priority order for the extractor providers.
             retry_strategy: Optional retry/backoff strategy.
+            round_robin: Rotate starting provider on each call to spread load evenly.
         """
         cfg = _ExtractorManagerConfig(
             llm_providers=dict(providers),
             default_provider_priority=list(provider_priority or []),
             retry_strategy=retry_strategy or RetryStrategy(),
         )
-        return cls(cast(LLMConfig, cfg))
+        instance = cls(cast(LLMConfig, cfg))
+        instance._round_robin = round_robin
+        return instance
 
     def _load_providers(self) -> None:
         """Load and validate provider configurations.
@@ -283,6 +289,13 @@ class LLMManager:
                 provider_order = self._get_provider_priority(request.preferred_provider)
         else:
             provider_order = self._get_provider_priority(request.preferred_provider)
+
+        # Round-robin: rotate the provider list so each call starts at the next provider.
+        if self._round_robin and len(provider_order) > 1:
+            offset = self._rr_offset % len(provider_order)
+            self._rr_offset += 1
+            provider_order = provider_order[offset:] + provider_order[:offset]
+
         errors = []
 
         # REQ-006: Log provider selection

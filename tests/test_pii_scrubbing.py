@@ -18,8 +18,8 @@ import time
 import pytest
 
 from kryten_llm.components.memory.safety import (
-    _luhn_ok,
     _has_luhn_card,
+    _luhn_ok,
     is_safe_message,
 )
 

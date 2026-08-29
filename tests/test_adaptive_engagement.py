@@ -10,13 +10,11 @@ Covers:
 
 from __future__ import annotations
 
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
 from kryten_llm.components.memory.engagement import EngagementSignals, EngagementWeights, compute
-
 
 # ---------------------------------------------------------------------------
 # Sortie 1: Engagement score formula (REQ-220–225)
@@ -130,7 +128,6 @@ def _make_trigger_config(
     base_interval: int = 1,
 ):
     """Build a minimal config MagicMock for TriggerEngine tests."""
-    from kryten_llm.models.config import AutoParticipationConfig
 
     cfg = MagicMock()
     cfg.personality.name_variations = []

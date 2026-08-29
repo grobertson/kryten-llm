@@ -12,10 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.eval.harness import FakeEmbedder, FakeStore, FixtureLoader, make_provider, seed_store
+from tests.eval.harness import FakeEmbedder, FakeStore, FixtureLoader, seed_store
 from tests.eval.scorers import (
-    ContradictionReport,
-    RetrievalReport,
     mean_reciprocal_rank,
     precision_at_k,
     recall_at_k,

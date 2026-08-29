@@ -21,9 +21,11 @@ Active Users: {{ active_users | join(', ') }}
 
 {% if chat_history %}
 Current conversation. Be natural, engaging, and relevant:
+```
 {% for msg in chat_history[-30:] %}
-- {{ msg.username }}: {{ msg.message }}\n
+{{ msg.username }}: {{ msg.message }}\n
 {% endfor %}
+```
 {% endif %}
 
 {% if trigger.context %}

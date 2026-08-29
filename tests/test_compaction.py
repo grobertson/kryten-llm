@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import math
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 
 from kryten_llm.components.memory.retention import CompactionSweeper
 from tests.eval.harness import FakeEmbedder, FakeStore
-
 
 # ---------------------------------------------------------------------------
 # Helpers

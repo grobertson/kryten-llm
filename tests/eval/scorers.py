@@ -10,10 +10,8 @@ Sprint 18:
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 from typing import Any
-
 
 # ---------------------------------------------------------------------------
 # Sortie 2: Retrieval quality scorers (REQ-255–256)

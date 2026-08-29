@@ -1,12 +1,11 @@
 """Tests for deduplication manager."""
 
 import time
+from datetime import datetime, timezone
 from unittest.mock import Mock
 
 import pytest
-from datetime import datetime, timezone
-
-from kryten import ChatMessageEvent, ChangeMediaEvent
+from kryten import ChatMessageEvent
 
 from kryten_llm.components.deduplication_manager import DeduplicationManager
 from kryten_llm.models.config import ContextConfig

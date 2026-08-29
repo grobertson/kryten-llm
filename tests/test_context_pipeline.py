@@ -2,19 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock
-
 import pytest
 
 from kryten_llm.components.context.base import (
-    PROVIDER_REGISTRY,
     ContextFragment,
     ContextRequest,
 )
 from kryten_llm.components.context.pipeline import ContextPipeline
-
 
 # ---------------------------------------------------------------------------
 # Helpers / Stub providers

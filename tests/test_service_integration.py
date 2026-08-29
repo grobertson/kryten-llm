@@ -1,10 +1,8 @@
 """Integration tests for the complete message processing pipeline."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
-
-from kryten_llm.models.phase3 import LLMRequest, LLMResponse
 
 from kryten_llm.components import (
     LLMManager,
@@ -14,6 +12,7 @@ from kryten_llm.components import (
     TriggerEngine,
 )
 from kryten_llm.models.config import LLMConfig
+from kryten_llm.models.phase3 import LLMRequest, LLMResponse
 
 
 @pytest.mark.asyncio
@@ -160,7 +159,6 @@ class TestMessagePipeline:
 
     async def test_llm_error_handled_gracefully(self, llm_config: LLMConfig):
         """Test that LLM errors don't crash the pipeline (raises RuntimeError)."""
-        import pytest
 
         llm_manager = LLMManager(llm_config)
 

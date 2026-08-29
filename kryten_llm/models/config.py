@@ -476,6 +476,10 @@ class ExtractorLLMConfig(BaseModel):
     retry_strategy: RetryStrategy = Field(
         default_factory=RetryStrategy, description="Retry/backoff strategy for extractor calls"
     )
+    round_robin: bool = Field(
+        default=False,
+        description="Rotate starting provider each call to spread inference load evenly",
+    )
 
 
 class StructuredOutputConfig(BaseModel):

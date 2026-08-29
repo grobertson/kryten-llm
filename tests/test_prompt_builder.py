@@ -142,7 +142,7 @@ class TestPromptBuilder:
         prompt = builder.build_user_prompt("user", message, context=context)
 
         assert message in prompt
-        assert "- user:" in prompt
+        assert "user:" in prompt
 
 
 class TestPromptBuilderPhase2TriggerContext:
@@ -265,9 +265,9 @@ class TestPromptBuilderPhase3ContextInjection:
         prompt = builder.build_user_prompt("testuser", "Any recommendations?", context=context)
 
         assert "Current conversation. Be natural, engaging, and relevant:" in prompt
-        assert "- alice: I love action movies" in prompt
-        assert "- bob: Me too!" in prompt
-        assert "- charlie: Best genre" in prompt
+        assert "alice: I love action movies" in prompt
+        assert "bob: Me too!" in prompt
+        assert "charlie: Best genre" in prompt
 
     def test_user_prompt_with_video_and_chat(self, llm_config: LLMConfig):
         """Test user prompt with both video and chat context."""
@@ -287,7 +287,7 @@ class TestPromptBuilderPhase3ContextInjection:
         assert prompt.startswith("Currently playing: Test Movie")
         # Then chat history
         assert "Current conversation. Be natural, engaging, and relevant:" in prompt
-        assert "- bob: Great choice!" in prompt
+        assert "bob: Great choice!" in prompt
 
     def test_user_prompt_with_video_chat_and_trigger_context(self, llm_config: LLMConfig):
         """Test all context types together."""
@@ -309,7 +309,7 @@ class TestPromptBuilderPhase3ContextInjection:
         # All context types should be present
         assert "Currently playing: Kung Fu Movie" in prompt
         assert "Current conversation. Be natural, engaging, and relevant:" in prompt
-        assert "- user2: Love this film" in prompt
+        assert "user2: Love this film" in prompt
         assert "Context: Discuss martial arts expertise" in prompt
 
     def test_user_prompt_no_video_context(self, llm_config: LLMConfig):

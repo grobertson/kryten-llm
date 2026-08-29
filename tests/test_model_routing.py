@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -19,7 +19,6 @@ from kryten_llm.components.memory.routing import ContextSignal, compute_signal
 from kryten_llm.models.config import RoutingConfig, SignalWeightsConfig
 from kryten_llm.models.events import TriggerResult
 from kryten_llm.models.phase3 import LLMRequest
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Helpers / fixtures
@@ -143,7 +142,7 @@ class TestLLMManagerRoute:
     def _make_manager(self, providers: list[str]) -> Any:
         """Build a minimal LLMManager stub with given provider names."""
         from kryten_llm.components.llm_manager import LLMManager
-        from kryten_llm.models.config import LLMConfig, LLMProvider
+        from kryten_llm.models.config import LLMProvider
 
         # Build a minimal valid LLMConfig
         provider_map = {

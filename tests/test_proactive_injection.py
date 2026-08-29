@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import math
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 
-from kryten_llm.components.context.base import ContextFragment, ContextRequest
+from kryten_llm.components.context.base import ContextRequest
 from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
 from tests.eval.harness import FakeEmbedder, FakeStore
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -195,9 +194,10 @@ class TestRunProactiveScope:
 
 class TestHealthMonitorProactive:
     def _monitor(self):
+        import logging
+
         from kryten_llm.components.health_monitor import ServiceHealthMonitor
         from kryten_llm.models.config import ServiceMetadata
-        import logging
 
         return ServiceHealthMonitor(ServiceMetadata(), logging.getLogger("test"))
 
@@ -247,13 +247,13 @@ class TestProactiveFromConfig:
         }
 
     def test_defaults_disabled(self):
-        from tests.eval.harness import make_provider, FakeStore, FakeEmbedder
+        from tests.eval.harness import FakeEmbedder, FakeStore, make_provider
 
         p = make_provider(FakeStore(), FakeEmbedder())
         assert p._proactive_enabled is False
 
     def test_enabled_flag_wired(self):
-        from tests.eval.harness import make_provider, FakeStore, FakeEmbedder
+        from tests.eval.harness import FakeEmbedder, FakeStore, make_provider
 
         p = make_provider(FakeStore(), FakeEmbedder())
         # Simulate from_config wiring
@@ -262,7 +262,7 @@ class TestProactiveFromConfig:
         assert p._proactive_threshold == 0.75
 
     def test_unknown_fire_on_entry_kept(self):
-        from tests.eval.harness import make_provider, FakeStore, FakeEmbedder
+        from tests.eval.harness import FakeEmbedder, FakeStore, make_provider
 
         p = make_provider(FakeStore(), FakeEmbedder())
         # Simulate partial wiring
@@ -270,7 +270,7 @@ class TestProactiveFromConfig:
         assert "future_unknown_type" in p._proactive_fire_on
 
     def test_drives_participation_defaults_false(self):
-        from tests.eval.harness import make_provider, FakeStore, FakeEmbedder
+        from tests.eval.harness import FakeEmbedder, FakeStore, make_provider
 
         p = make_provider(FakeStore(), FakeEmbedder())
         assert p._proactive_drives_participation is False

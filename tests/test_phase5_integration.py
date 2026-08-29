@@ -11,16 +11,14 @@ Component-level unit tests live in:
 """
 
 import asyncio
-import logging
 import time
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from kryten_llm.components.health_monitor import HealthState
 from kryten_llm.models.config import LLMConfig
 from kryten_llm.service import LLMService
-
 
 # ---------------------------------------------------------------------------
 # Helpers

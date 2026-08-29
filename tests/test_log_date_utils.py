@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-import pytest
-
 from kryten_llm.components.memory.log_date_utils import (
     assign_dates,
     detect_midnight_crossings,

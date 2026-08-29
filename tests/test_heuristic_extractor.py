@@ -9,7 +9,6 @@ from kryten_llm.components.memory.heuristic_extractor import (
     normalize,
     score_message,
     stable_fact_id,
-    summarize_fact,
 )
 
 

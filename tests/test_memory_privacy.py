@@ -9,15 +9,11 @@ Covers:
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
-
 from kryten_llm.components.command_handler import CommandHandler
 from kryten_llm.components.memory.retention import RetentionSweeper
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -445,7 +441,6 @@ class TestSelfServiceForget:
 
     async def test_forget_phrase_deletes_requester_facts(self):
         """Matching phrase triggers forget_user for the event username (REQ-200–202)."""
-        from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
 
         provider = _make_provider(deleted=7)
         provider._store = _make_store([])

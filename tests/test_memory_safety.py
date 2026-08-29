@@ -1,7 +1,5 @@
 """Tests for the privacy / safety gate (Phase 7b — REQ-015, CON-001)."""
 
-import pytest
-
 from kryten_llm.components.memory.safety import is_safe_message, sanitize_evidence
 
 

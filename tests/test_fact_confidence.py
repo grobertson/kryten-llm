@@ -10,11 +10,11 @@ Covers:
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 import pytest
-from unittest.mock import AsyncMock, MagicMock
 
 from kryten_llm.components.context.base import ContextFragment
-
 
 # ---------------------------------------------------------------------------
 # Sortie 1: Confidence field (REQ-280–284)
@@ -92,7 +92,6 @@ class TestCorroborationBoost:
 
     def _make_provider_with_store(self):
         from tests.eval.harness import FakeEmbedder, FakeStore, make_provider
-        from kryten_llm.components.memory.heuristic_extractor import stable_fact_id
 
         store = FakeStore()
         embedder = FakeEmbedder()
@@ -161,8 +160,8 @@ class TestCorroborationBoost:
 
     async def test_store_without_get_metadata_skips_gracefully(self):
         """If store doesn't support metadata ops, bump is silently skipped (REQ-285)."""
+
         from tests.eval.harness import FakeEmbedder, make_provider
-        import types
 
         store = MagicMock()
         store.get_metadata = None  # simulate missing support
@@ -346,8 +345,8 @@ class TestHedgedTemplate:
 
     async def test_speaker_scope_populates_confidence_on_fragment(self):
         """_run_speaker_scope sets .confidence on the user_memory fragment (REQ-300)."""
-        from tests.eval.harness import EvalFact, FakeEmbedder, FakeStore, make_provider, seed_store
         from kryten_llm.components.context.base import ContextRequest
+        from tests.eval.harness import EvalFact, FakeEmbedder, FakeStore, make_provider, seed_store
 
         store = FakeStore()
         embedder = FakeEmbedder()

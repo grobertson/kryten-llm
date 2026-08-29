@@ -15,7 +15,6 @@ from kryten_llm.components.memory.extractor import ExtractedFact
 from kryten_llm.components.memory.llm_extractor import LLMFactExtractor
 from kryten_llm.models.config import ExtractorConfig
 
-
 # ---------------------------------------------------------------------------
 # Fakes
 # ---------------------------------------------------------------------------
@@ -314,20 +313,20 @@ class TestSystemPromptQuotedText:
         prompt = await self._get_system_prompt()
         # At least one of the key terms that signal the quoted-text rule is present.
         keywords = ("quoted text", "quotation", '"', "quoted")
-        assert any(kw in prompt for kw in keywords), (
-            "System prompt must contain guidance about handling quoted text."
-        )
+        assert any(
+            kw in prompt for kw in keywords
+        ), "System prompt must contain guidance about handling quoted text."
 
     async def test_system_prompt_sets_low_confidence_threshold_for_quotes(self):
         prompt = await self._get_system_prompt()
-        assert "0.3" in prompt, (
-            "System prompt must specify confidence ≤ 0.3 for facts derived from quoted text."
-        )
+        assert (
+            "0.3" in prompt
+        ), "System prompt must specify confidence ≤ 0.3 for facts derived from quoted text."
 
     async def test_system_prompt_instructs_skip_entirely_quoted_messages(self):
         prompt = await self._get_system_prompt()
         lower = prompt.lower()
         # Look for the instruction to skip/omit fully-quoted messages.
-        assert "entirely" in lower or "entirely or predominantly" in lower, (
-            "System prompt must instruct skipping messages that are entirely quoted text."
-        )
+        assert (
+            "entirely" in lower or "entirely or predominantly" in lower
+        ), "System prompt must instruct skipping messages that are entirely quoted text."
