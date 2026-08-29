@@ -14,7 +14,6 @@ from kryten_llm.components.context.providers.long_term_memory import LongTermMem
 from kryten_llm.components.memory.extractor import ExtractedFact
 from kryten_llm.models.config import ExtractorConfig
 
-
 # ---------------------------------------------------------------------------
 # Fakes
 # ---------------------------------------------------------------------------
@@ -202,12 +201,14 @@ class TestSameEvidenceGuard:
         await store.upsert(
             ids=[fid],
             vectors=[vec],
-            metadatas=[{
-                "user": "u",
-                "category": "preference",
-                "importance": 1,
-                "evidence": evidence_msg[:200],
-            }],
+            metadatas=[
+                {
+                    "user": "u",
+                    "category": "preference",
+                    "importance": 1,
+                    "evidence": evidence_msg[:200],
+                }
+            ],
             documents=["seed"],
         )
 
@@ -380,9 +381,7 @@ def _cap_fact(
 
 async def _seed_cap(store: _CapStore, *facts: tuple[str, dict]) -> None:
     for fid, meta in facts:
-        await store.upsert(
-            ids=[fid], vectors=[[0.1, 0.0, 0.0]], metadatas=[meta], documents=[fid]
-        )
+        await store.upsert(ids=[fid], vectors=[[0.1, 0.0, 0.0]], metadatas=[meta], documents=[fid])
 
 
 class TestEnforceCap:
@@ -455,3 +454,58 @@ class TestEnforceCap:
         p = self._provider_with_cap(store, cap=3)
         await p._enforce_cap("u")
         assert await store.count(where={"user": "u"}) == 3
+
+    async def test_cap_disabled_never_evicts(self):
+        """per_user_fact_cap <= 0 means unlimited: no eviction even far over old cap."""
+        store = _CapStore()
+        await _seed_cap(store, *[_cap_fact(f"f{i}", confidence=0.1) for i in range(10)])
+        p = self._provider_with_cap(store, cap=0)
+        await p._enforce_cap("u")
+        assert await store.count(where={"user": "u"}) == 10
+
+    async def test_recency_grace_shields_fresh_facts(self):
+        """Facts younger than min_evict_age_seconds are not evicted while older ones exist."""
+        from datetime import datetime, timezone
+
+        store = _CapStore()
+        now = datetime.now(timezone.utc).isoformat()
+        old = "2026-01-01T00:00:00+00:00"
+        # Fresh but low-quality; old but higher-quality.
+        fresh_id, fresh_meta = _cap_fact("fresh", confidence=0.1, created_at=now)
+        old_id, old_meta = _cap_fact("old", confidence=0.9, created_at=old)
+        old2_id, old2_meta = _cap_fact("old2", confidence=0.9, created_at=old)
+        await _seed_cap(store, (fresh_id, fresh_meta), (old_id, old_meta), (old2_id, old2_meta))
+
+        p = LongTermMemoryProvider(
+            embedder=_FakeEmbedder(),
+            vector_store=store,
+            extractor=None,
+            per_user_fact_cap=2,
+            min_evict_age_seconds=3600,
+        )
+        await p._enforce_cap("u")
+
+        # Despite lowest quality, the fresh fact is shielded; an old one is evicted.
+        assert "fresh" in store.records, "fresh fact must be shielded by the grace window"
+        assert await store.count(where={"user": "u"}) == 2
+
+    async def test_recency_grace_falls_back_when_all_fresh(self):
+        """If honouring the grace leaves too few candidates, the cap still holds."""
+        from datetime import datetime, timezone
+
+        store = _CapStore()
+        now = datetime.now(timezone.utc).isoformat()
+        facts = [_cap_fact(f"f{i}", confidence=0.1 * (i + 1), created_at=now) for i in range(3)]
+        await _seed_cap(store, *facts)
+
+        p = LongTermMemoryProvider(
+            embedder=_FakeEmbedder(),
+            vector_store=store,
+            extractor=None,
+            per_user_fact_cap=2,
+            min_evict_age_seconds=3600,
+        )
+        await p._enforce_cap("u")
+
+        # All are within the grace window, so it falls back and evicts to satisfy the cap.
+        assert await store.count(where={"user": "u"}) == 2

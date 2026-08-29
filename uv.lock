@@ -1204,7 +1204,7 @@ wheels = [
 
 [[package]]
 name = "kryten-llm"
-version = "0.10.20"
+version = "0.11.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

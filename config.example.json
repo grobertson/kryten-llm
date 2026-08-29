@@ -186,7 +186,7 @@
           "pooling_strategy": "recency",
           "min_salience": 0.0
         },
-        "write": { "min_message_score": 30, "per_user_fact_cap": 200, "dedup_similarity": 0.9, "observe_exclude_users": ["ZcoinBank", "VHSOracle", "SaveTheRobots", "CynthiaRothbot"] },
+        "write": { "min_message_score": 30, "per_user_fact_cap": 200, "min_evict_age_seconds": 3600, "dedup_similarity": 0.9, "observe_exclude_users": ["ZcoinBank", "VHSOracle", "SaveTheRobots", "CynthiaRothbot"] },
         "_cross_user_comment": "Sprint 8 associative recall. Master switch for any retrieval that can surface OTHER users' facts (topical/room/ambient). Requires a running kryten-moderator for the shadow-mute gate below. Default off.",
         "cross_user": { "enabled": false },
         "moderation_gate": {
@@ -336,14 +336,15 @@
                 "priority": 2
               }
             },
-            "provider_priority": ["extractor_local"]
+            "provider_priority": ["extractor_local"],
+            "round_robin": false
           },
           "structured_output": { "mode": "auto" },
           "attribution": { "lookback_messages": 8, "min_confidence": 0.6 },
           "sentiment": { "enabled": true },
           "scoring": {
-            "dedup_novelty_max": 0.08,
-            "importance_increment_below": 0.15,
+            "dedup_novelty_max": 0.15,
+            "importance_increment_below": 0.25,
             "importance_cap": 10000
           },
           "cadence": {

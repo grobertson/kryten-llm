@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-08-28
+
+### Added
+
+- **Unlimited long-term memory (opt-in).** `write.per_user_fact_cap` now accepts `0`
+  (or any non-positive value) to disable per-user eviction entirely. In this mode
+  `_enforce_cap` is a no-op and skips the per-write `count()` query; per-user fact
+  growth is bounded only by the age-based retention sweeper (`retention.max_age_days`).
+  Positive caps behave exactly as before (backward compatible).
+- **Write-recency eviction grace.** New `write.min_evict_age_seconds` (default `0` =
+  disabled) shields facts younger than the window from cap-based eviction, so
+  freshly-learned facts aren't dropped almost immediately. If honouring the grace
+  would leave too few candidates to satisfy the cap, it falls back to the full set so
+  the cap still holds. Inactive while the cap is unlimited.
+
+### Changed
+
+- **Loosened memory dedup/corroboration bands** to curb re-inserting near-duplicate
+  facts as novel (which, with an unbounded store, accumulates duplicates instead of
+  evicting). `extractor.scoring.dedup_novelty_max` 0.08 → 0.15 and
+  `importance_increment_below` 0.15 → 0.25, so re-observations merge and grow
+  `importance` rather than creating new records.
+- `long_term_memory.py`: decoupled the `user_depth` engagement-signal denominator from
+  `per_user_fact_cap` so disabling the cap no longer saturates the signal (falls back to
+  a fixed reference when the cap is unlimited).
+
 ## [0.10.20] - 2026-08-08
 
 ### Changed

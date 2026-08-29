@@ -92,6 +92,7 @@ class LongTermMemoryProvider:
         min_similarity: float = 0.25,
         min_message_score: float = 30.0,
         per_user_fact_cap: int = 200,
+        min_evict_age_seconds: float = 0.0,
         dedup_similarity: float = 0.9,
         observe_exclude_users: list[str] | None = None,
         extractor_cfg: "ExtractorConfig | None" = None,
@@ -127,6 +128,7 @@ class LongTermMemoryProvider:
         self._min_similarity = min_similarity
         self._min_message_score = min_message_score
         self._per_user_fact_cap = per_user_fact_cap
+        self._min_evict_age_s = min_evict_age_seconds
         self._dedup_similarity = dedup_similarity
         self._observe_exclude: set[str] = {u.lower() for u in (observe_exclude_users or [])}
 
@@ -375,6 +377,7 @@ class LongTermMemoryProvider:
             min_similarity=retrieval_cfg.get("min_similarity", 0.25),
             min_message_score=write_cfg.get("min_message_score", 30.0),
             per_user_fact_cap=write_cfg.get("per_user_fact_cap", 200),
+            min_evict_age_seconds=float(write_cfg.get("min_evict_age_seconds", 0.0)),
             dedup_similarity=write_cfg.get("dedup_similarity", 0.9),
             observe_exclude_users=write_cfg.get("observe_exclude_users", []),
             extractor_cfg=extractor_cfg,
@@ -475,6 +478,7 @@ class LongTermMemoryProvider:
             providers=extractor_cfg.llm.providers,
             provider_priority=extractor_cfg.llm.provider_priority,
             retry_strategy=extractor_cfg.llm.retry_strategy,
+            round_robin=extractor_cfg.llm.round_robin,
         )
         extractor = LLMFactExtractor(manager, extractor_cfg, logger, templates_dir=templates_dir)
         logger.info(
@@ -870,7 +874,10 @@ class LongTermMemoryProvider:
         max_imp = max(importances) if importances else 1
         max_importance = min(1.0, max_imp / max(importance_cap, 1))
         # user_depth: fact_count / cap (normalised [0,1]) combined with avg_importance.
-        fact_count_norm = min(1.0, len(filtered) / max(self._per_user_fact_cap, 1))
+        # When the cap is disabled (<= 0, unlimited), fall back to a fixed reference so
+        # the depth signal doesn't saturate on a denominator of 1.
+        depth_ref = self._per_user_fact_cap if self._per_user_fact_cap > 0 else 500
+        fact_count_norm = min(1.0, len(filtered) / depth_ref)
         avg_imp_norm = min(1.0, (sum(importances) / len(importances)) / max(importance_cap, 1))
         user_depth = (fact_count_norm + avg_imp_norm) / 2.0
         speaker_signals = {
@@ -1920,8 +1927,31 @@ class LongTermMemoryProvider:
             return math.exp(-age_days / half_life_days)  # REQ-405
         return 1.0 / (1.0 + age_days)  # legacy hyperbolic (REQ-409)
 
+    @staticmethod
+    def _created_before(meta: dict[str, Any], cutoff: datetime) -> bool:
+        """True when the fact's ``created_at`` is at or before *cutoff*.
+
+        Missing or unparseable timestamps are treated as old (evictable) so a
+        malformed record can never become permanently un-evictable.
+        """
+        created_at = meta.get("created_at")
+        if not created_at:
+            return True
+        try:
+            dt = datetime.fromisoformat(str(created_at))
+        except ValueError:
+            return True
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt <= cutoff
+
     async def _enforce_cap(self, username: str) -> None:
         """Evict lowest-quality facts if the per-user cap is exceeded (REQ-014).
+
+        A ``per_user_fact_cap`` of ``0`` (or negative) disables eviction entirely —
+        the store grows without a hard count limit and is instead bounded by the
+        age-based retention sweeper. In that mode this method is a no-op and skips
+        the per-write ``count()`` query.
 
         Eviction priority (ascending — lowest value evicted first):
         1. ``quality``    mode-normalised 0–100 score:
@@ -1941,6 +1971,9 @@ class LongTermMemoryProvider:
         always outlast LLM facts (score absent → 0), making bulk-imported
         heuristic facts permanently block live LLM learning once the cap is hit.
         """
+        # cap <= 0 => unlimited: eviction disabled, bounded only by retention sweeper.
+        if self._per_user_fact_cap <= 0:
+            return
         try:
             count = await self._store.count(where={"user": username})
             if count <= self._per_user_fact_cap:
@@ -1962,6 +1995,19 @@ class LongTermMemoryProvider:
                 return
 
             records = await get_all(where={"user": username})
+
+            # Write-recency grace: shield facts younger than ``min_evict_age_seconds``
+            # from eviction so freshly-learned facts aren't dropped almost immediately.
+            # If honouring the grace would leave too few candidates to satisfy the cap,
+            # fall back to the full set so the cap still holds.
+            eligible = records
+            if self._min_evict_age_s > 0:
+                cutoff = datetime.now(timezone.utc) - timedelta(seconds=self._min_evict_age_s)
+                grace_eligible = [
+                    r for r in records if self._created_before(r.get("metadata") or {}, cutoff)
+                ]
+                if len(grace_eligible) >= excess:
+                    eligible = grace_eligible
 
             def _eviction_key(meta: dict) -> tuple:
                 # Lower value → evicted first.
@@ -1993,8 +2039,8 @@ class LongTermMemoryProvider:
                     meta.get("created_at", ""),  # age tiebreaker (oldest first)
                 )
 
-            records.sort(key=lambda r: _eviction_key(r.get("metadata") or {}))
-            to_evict = records[:excess]
+            eligible.sort(key=lambda r: _eviction_key(r.get("metadata") or {}))
+            to_evict = eligible[:excess]
             ids_to_evict = [r["id"] for r in to_evict]
             if ids_to_evict:
                 await delete_ids(ids_to_evict)
