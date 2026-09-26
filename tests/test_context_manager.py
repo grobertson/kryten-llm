@@ -225,7 +225,11 @@ class TestContextManager:
         manager.add_chat_message("user1", "Message 1")
         manager.add_chat_message("user2", "Message 2")
         manager.current_video = VideoMetadata(
-            title="Test", duration=100, type="yt", queued_by="user1", timestamp=datetime.now()
+            title="Test",
+            duration=100,
+            type="yt",
+            queued_by="user1",
+            timestamp=datetime.now(),
         )
 
         stats = manager.get_stats()
@@ -366,3 +370,79 @@ class TestContextManager:
         elapsed = time.time() - start
 
         assert elapsed < 0.01  # < 10ms as per REQ-028
+
+
+class TestFindNextPlayable:
+    """Forward-scan that skips short filler (promos/bumpers) to find the next feature."""
+
+    @staticmethod
+    def _item(uid: int, seconds: int, title: str = "") -> dict:
+        return {
+            "uid": uid,
+            "seconds": seconds,
+            "title": title or f"item{uid}",
+            "type": "yt",
+        }
+
+    def test_skips_short_filler_to_next_feature(self, llm_config: LLMConfig):
+        """A short promo right after current is skipped; the following movie is chosen."""
+        manager = ContextManager(llm_config)
+        current = self._item(1, 5400, "Current Movie")
+        playlist = [
+            current,
+            self._item(2, 20, "Promo"),  # short filler
+            self._item(3, 5400, "Next Movie"),
+        ]
+
+        result = manager._find_next_playable(playlist, current, min_duration=600)
+
+        assert result is not None
+        assert result["title"] == "Next Movie"
+
+    def test_skips_multiple_consecutive_fillers(self, llm_config: LLMConfig):
+        """Several short items in a row are all skipped."""
+        manager = ContextManager(llm_config)
+        current = self._item(1, 5400)
+        playlist = [
+            current,
+            self._item(2, 15),
+            self._item(3, 0),
+            self._item(4, 30),
+            self._item(5, 7200, "Feature"),
+        ]
+
+        result = manager._find_next_playable(playlist, current, min_duration=600)
+
+        assert result is not None
+        assert result["title"] == "Feature"
+
+    def test_returns_none_when_only_fillers_remain(self, llm_config: LLMConfig):
+        """No qualifying item after current → None."""
+        manager = ContextManager(llm_config)
+        current = self._item(1, 5400)
+        playlist = [current, self._item(2, 20), self._item(3, 10)]
+
+        result = manager._find_next_playable(playlist, current, min_duration=600)
+
+        assert result is None
+
+    def test_returns_none_when_current_not_in_playlist(self, llm_config: LLMConfig):
+        """Current uid absent from playlist → None (can't locate position)."""
+        manager = ContextManager(llm_config)
+        current = self._item(99, 5400)
+        playlist = [self._item(1, 5400), self._item(2, 5400)]
+
+        result = manager._find_next_playable(playlist, current, min_duration=600)
+
+        assert result is None
+
+    def test_immediate_next_feature_selected(self, llm_config: LLMConfig):
+        """When the very next item already qualifies, it's returned unchanged."""
+        manager = ContextManager(llm_config)
+        current = self._item(1, 5400)
+        playlist = [current, self._item(2, 3600, "Straight Feature")]
+
+        result = manager._find_next_playable(playlist, current, min_duration=600)
+
+        assert result is not None
+        assert result["title"] == "Straight Feature"

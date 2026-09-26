@@ -38,6 +38,7 @@ class ContextManager:
         self.config = config
         self.current_video: Optional[VideoMetadata] = None
         self.next_video: Optional[VideoMetadata] = None  # Added for next playing support
+        self._kryten_client: Optional[KrytenClient] = None  # set on load_initial_state
 
         # REQ-010: Rolling buffer with configurable size
         self.chat_history: deque[ChatMessage] = deque(maxlen=config.context.chat_history_size)
@@ -55,6 +56,83 @@ class ContextManager:
             f"include_chat={config.context.include_chat_history}"
         )
 
+    def _playlist_bucket_name(self) -> str:
+        """Kryten-Robot playlist KV bucket name for the first configured channel."""
+        channel_config = self.config.channels[0]
+        channel = (
+            channel_config.channel
+            if hasattr(channel_config, "channel")
+            else channel_config.get("channel", "unknown")
+        )
+        return f"kryten_{channel}_playlist"
+
+    def _find_next_playable(
+        self, playlist_items: Any, current: Any, min_duration: int
+    ) -> Optional[dict]:
+        """Return the first playlist entry after *current* whose duration meets
+        *min_duration*, skipping short filler (promos/bumpers/ads inserted between
+        features).
+
+        Returns None when *current* can't be located or nothing qualifying follows.
+        """
+        if not (isinstance(current, dict) and isinstance(playlist_items, list)):
+            return None
+        current_uid = str(current.get("uid", "")) if current.get("uid") is not None else ""
+        if not current_uid:
+            return None
+        start_idx: Optional[int] = None
+        for idx, entry in enumerate(playlist_items):
+            if isinstance(entry, dict) and str(entry.get("uid", "")) == current_uid:
+                start_idx = idx
+                break
+        if start_idx is None:
+            return None
+        for entry in playlist_items[start_idx + 1 :]:
+            if not isinstance(entry, dict):
+                continue
+            seconds = int(entry.get("seconds", 0) or 0)
+            if seconds >= min_duration:
+                return entry
+            logger.debug(
+                "Skipping short next item '%s' (%ss < %ss) while scanning for next feature",
+                entry.get("title", "Unknown"),
+                seconds,
+                min_duration,
+            )
+        return None
+
+    async def _refresh_next_video_from_kv(self) -> None:
+        """Re-derive ``next_video`` from the KV playlist, scanning past short filler.
+
+        Invoked on media change so the "next feature" hint survives promos/bumpers
+        inserted between movies. Failures are swallowed (``next_video`` left cleared).
+        """
+        if self._kryten_client is None or not self.config.context.include_video_context:
+            self.next_video = None
+            return
+        try:
+            bucket = await self._kryten_client.get_or_create_kv_bucket(self._playlist_bucket_name())
+            current = await kv_get(bucket, "current", default=None, parse_json=True, logger=logger)
+            playlist_items = await kv_get(
+                bucket, "items", default=None, parse_json=True, logger=logger
+            )
+            min_duration = self.config.media_change.min_duration_minutes * 60
+            next_item = self._find_next_playable(playlist_items, current, min_duration)
+            if next_item:
+                self.next_video = VideoMetadata(
+                    title=next_item.get("title", "Unknown"),
+                    duration=int(next_item.get("seconds", 0) or 0),
+                    type=next_item.get("type", "unknown"),
+                    queued_by=next_item.get("queueby", "unknown"),
+                    timestamp=datetime.now(),
+                )
+                logger.info(f"Refreshed next media: {self.next_video.title}")
+            else:
+                self.next_video = None
+        except Exception as e:
+            logger.debug(f"Could not refresh next media from KV: {e}")
+            self.next_video = None
+
     async def load_initial_state(self, kryten_client: KrytenClient) -> None:
         """Load initial video state from KV store on startup.
 
@@ -67,6 +145,8 @@ class ContextManager:
         if not self.config.context.include_video_context:
             logger.debug("Video context disabled, skipping initial state load")
             return
+
+        self._kryten_client = kryten_client
 
         try:
             # Get channel name from first configured channel
@@ -93,14 +173,10 @@ class ContextManager:
                 bucket, "items", default=None, parse_json=True, logger=logger
             )
 
-            # Derive next_item: the playlist entry immediately after current.
-            next_item: dict | None = None
-            if current and isinstance(current, dict) and isinstance(playlist_items, list):
-                current_uid = str(current.get("uid", "")) if current.get("uid") is not None else ""
-                for idx, entry in enumerate(playlist_items):
-                    if str(entry.get("uid", "")) == current_uid and idx + 1 < len(playlist_items):
-                        next_item = playlist_items[idx + 1]
-                        break
+            # Derive next_item: the first playlist entry after current whose
+            # duration meets the threshold, skipping short filler (promos/bumpers).
+            min_duration = self.config.media_change.min_duration_minutes * 60
+            next_item = self._find_next_playable(playlist_items, current, min_duration)
 
             if current and isinstance(current, dict):
                 logger.debug(f"Current media from KV: {current}")
@@ -134,26 +210,16 @@ class ContextManager:
             else:
                 logger.info("No current media found in KV store, current_video remains None")
 
-            # Process next item
-            if next_item and isinstance(next_item, dict):
-                next_duration = next_item.get("seconds", 0)
-                # Filter by duration threshold (default 10 mins from media_change config)
-                min_duration = self.config.media_change.min_duration_minutes * 60
-
-                if next_duration >= min_duration:
-                    self.next_video = VideoMetadata(
-                        title=next_item.get("title", "Unknown"),
-                        duration=next_duration,
-                        type=next_item.get("type", "unknown"),
-                        queued_by=next_item.get("queueby", "unknown"),
-                        timestamp=datetime.now(),
-                    )
-                    logger.info(f"Loaded next media: {self.next_video.title}")
-                else:
-                    logger.debug(
-                        f"Next media too short ({next_duration}s < {min_duration}s), ignoring"
-                    )
-                    self.next_video = None
+            # Process next item (already filtered to meet the duration threshold).
+            if next_item:
+                self.next_video = VideoMetadata(
+                    title=next_item.get("title", "Unknown"),
+                    duration=int(next_item.get("seconds", 0) or 0),
+                    type=next_item.get("type", "unknown"),
+                    queued_by=next_item.get("queueby", "unknown"),
+                    timestamp=datetime.now(),
+                )
+                logger.info(f"Loaded next media: {self.next_video.title}")
             else:
                 self.next_video = None
 
@@ -202,15 +268,9 @@ class ContextManager:
                 current_position=0.0,  # Initialize position, will be updated by mediaUpdate events
             )
 
-            # Since video changed, the 'next' item is now 'current' (or unknown until refreshed from KV)
-            # We can't know the NEXT item without querying KV again, or maintaining a local queue copy.
-            # For simplicity/robustness, we should invalidate next_video or keep it if we knew it?
-            # Ideally, we should re-poll KV for the new queue state, but we don't have client here easily?
-            # Actually, service.py handles this event.
-            # We'll just clear next_video for now to avoid stale data, or leave it.
-            # Ideally, service should trigger a KV reload or we do it here if we had client.
-            # Let's invalidate it for now.
-            self.next_video = None
+            # The playlist has advanced: re-derive the next feature from KV,
+            # scanning past short filler (promos/bumpers) inserted between items.
+            await self._refresh_next_video_from_kv()
 
             logger.info(
                 f"Video changed: '{self.current_video.title}' "
@@ -448,5 +508,5 @@ class ContextManager:
             "chat_history_size": len(self.chat_history),
             "chat_history_max": self.chat_history.maxlen,
             "has_video": self.current_video is not None,
-            "current_video_title": self.current_video.title if self.current_video else None,
+            "current_video_title": (self.current_video.title if self.current_video else None),
         }
