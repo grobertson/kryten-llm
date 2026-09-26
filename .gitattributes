@@ -1,0 +1,32 @@
+# Normalise line endings in the repository to LF; check out per-platform.
+#
+# Without this, Windows clones (core.autocrlf=true) rewrite LF->CRLF in the
+# working tree, and every file shows as modified even when nothing changed.
+# That produced ~55 files of pure line-ending noise in the working tree on
+# 2026-09-26.
+* text=auto eol=lf
+
+# Windows-native scripts keep CRLF; the .ps1 files are run by PowerShell and
+# some tooling assumes CRLF.
+*.ps1 text eol=crlf
+*.psm1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Explicitly binary - never let git try to translate these.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.whl binary
+*.onnx binary
+*.bin binary
+*.xlsx binary
+*.db text eol=lf
+*.sqlite text eol=lf
+*.ckpt.json text eol=lf
