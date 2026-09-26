@@ -336,7 +336,10 @@ class LLMFactExtractor:
         return facts
 
     def _to_facts(
-        self, raw_facts: list[dict[str, Any]], window: list[dict[str, Any]], focus_user: str
+        self,
+        raw_facts: list[dict[str, Any]],
+        window: list[dict[str, Any]],
+        focus_user: str,
     ) -> list[ExtractedFact]:
         """Validate raw fact dicts into :class:`ExtractedFact` records."""
         out: list[ExtractedFact] = []

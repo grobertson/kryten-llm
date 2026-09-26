@@ -26,13 +26,27 @@ _FIXTURE_DIR = Path(__file__).parent / "fixtures"
 class TestContradictionReport:
     def test_perfect_recall(self):
         r = ContradictionReport(
-            precision=1.0, recall=1.0, method="heuristic", n_scenarios=10, tp=10, fp=0, tn=0, fn=0
+            precision=1.0,
+            recall=1.0,
+            method="heuristic",
+            n_scenarios=10,
+            tp=10,
+            fp=0,
+            tn=0,
+            fn=0,
         )
         assert r.passes_baseline is True
 
     def test_low_recall_fails_heuristic_baseline(self):
         r = ContradictionReport(
-            precision=1.0, recall=0.5, method="heuristic", n_scenarios=10, tp=5, fp=0, tn=0, fn=5
+            precision=1.0,
+            recall=0.5,
+            method="heuristic",
+            n_scenarios=10,
+            tp=5,
+            fp=0,
+            tn=0,
+            fn=5,
         )
         # heuristic baseline is recall >= 0.70
         assert r.passes_baseline is False

@@ -352,7 +352,7 @@ class CommandHandler:
                     "username": entry.username,
                     "trigger_message": entry.trigger_message[:100],
                     "trigger_type": entry.trigger_type,
-                    "response_preview": entry.response[:100] if entry.response else None,
+                    "response_preview": (entry.response[:100] if entry.response else None),
                     "provider": entry.provider,
                     "model": entry.model,
                     "tokens_used": entry.tokens_used,

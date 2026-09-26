@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from kryten_llm.components.context.base import ContextRequest
-from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+from kryten_llm.components.context.providers.long_term_memory import (
+    LongTermMemoryProvider,
+)
 from kryten_llm.models.config import ExtractorConfig
 
 
@@ -85,7 +87,10 @@ def _provider(rows, *, boost=True):
 
 def _req():
     return ContextRequest(
-        username="dave", message="hi", trigger={"type": "auto_participation"}, channel="lounge"
+        username="dave",
+        message="hi",
+        trigger={"type": "auto_participation"},
+        channel="lounge",
     )
 
 

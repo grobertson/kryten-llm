@@ -299,7 +299,9 @@ class RateLimiter:
 
         # Check per-hour limit
         limit_hour = self._apply_admin_multiplier(
-            self.rate_limits.global_max_per_hour, self.rate_limits.admin_limit_multiplier, is_admin
+            self.rate_limits.global_max_per_hour,
+            self.rate_limits.admin_limit_multiplier,
+            is_admin,
         )
         if len(self.global_responses_hour) >= limit_hour:
             if self.global_responses_hour:
@@ -343,7 +345,9 @@ class RateLimiter:
 
         # Check per-user per-hour limit
         limit_hour = self._apply_admin_multiplier(
-            self.rate_limits.user_max_per_hour, self.rate_limits.admin_limit_multiplier, is_admin
+            self.rate_limits.user_max_per_hour,
+            self.rate_limits.admin_limit_multiplier,
+            is_admin,
         )
         user_count = len(self.user_responses_hour.get(username, []))
         if user_count >= limit_hour:
@@ -429,7 +433,9 @@ class RateLimiter:
 
         # Check per-trigger per-hour limit
         limit_hour = self._apply_admin_multiplier(
-            trigger_config.max_responses_per_hour, self.rate_limits.admin_limit_multiplier, is_admin
+            trigger_config.max_responses_per_hour,
+            self.rate_limits.admin_limit_multiplier,
+            is_admin,
         )
         trigger_count = len(self.trigger_responses_hour.get(trigger_name, []))
         if trigger_count >= limit_hour:

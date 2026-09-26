@@ -369,7 +369,10 @@ class ChromaVectorStore:
                 self._collection_name,
                 metadata={"hnsw:space": "cosine"},
             )
-            logger.info("ChromaVectorStore.reset: collection recreated (%s)", self._collection_name)
+            logger.info(
+                "ChromaVectorStore.reset: collection recreated (%s)",
+                self._collection_name,
+            )
         except Exception as exc:
             logger.error("ChromaVectorStore.reset failed: %s", exc)
             raise
@@ -738,7 +741,8 @@ class PgVectorStore:
         try:
             async with self._pool.acquire() as conn:
                 records = await conn.fetch(
-                    f"SELECT id, metadata FROM {t} WHERE id = ANY($1::text[])", list(ids)
+                    f"SELECT id, metadata FROM {t} WHERE id = ANY($1::text[])",
+                    list(ids),
                 )
         except Exception as exc:
             logger.warning(f"pgvector get_metadata failed: {exc}")

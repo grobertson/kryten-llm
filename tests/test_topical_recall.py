@@ -8,7 +8,9 @@ from __future__ import annotations
 from typing import Any
 
 from kryten_llm.components.context.base import ContextRequest
-from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+from kryten_llm.components.context.providers.long_term_memory import (
+    LongTermMemoryProvider,
+)
 
 
 class _FakeEmbedder:
@@ -192,7 +194,9 @@ class TestTopicalRecall:
 
 import types  # noqa: E402
 
-from kryten_llm.components.context.providers import long_term_memory as _ltm  # noqa: E402
+from kryten_llm.components.context.providers import (
+    long_term_memory as _ltm,
+)  # noqa: E402
 
 
 def _config_with_channel():
@@ -204,7 +208,9 @@ def _config_with_channel():
 def _patch_builders(monkeypatch):
     monkeypatch.setattr(_ltm, "build_embedder", lambda cfg: _FakeEmbedder({}))
     monkeypatch.setattr(
-        _ltm, "build_vector_store", lambda cfg, embedder_id="", dimension=0: _FakeStore()
+        _ltm,
+        "build_vector_store",
+        lambda cfg, embedder_id="", dimension=0: _FakeStore(),
     )
 
 

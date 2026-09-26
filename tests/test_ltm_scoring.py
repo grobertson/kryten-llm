@@ -10,7 +10,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+from kryten_llm.components.context.providers.long_term_memory import (
+    LongTermMemoryProvider,
+)
 from kryten_llm.components.memory.extractor import ExtractedFact
 from kryten_llm.models.config import ExtractorConfig
 
@@ -286,13 +288,21 @@ class TestRetrievalBoost:
                 "id": "a",
                 "document": "fact a",
                 "distance": dist_a,
-                "metadata": {"category": "misc", "importance": importance_a, "last_seen": now},
+                "metadata": {
+                    "category": "misc",
+                    "importance": importance_a,
+                    "last_seen": now,
+                },
             },
             {
                 "id": "b",
                 "document": "fact b",
                 "distance": dist_b,
-                "metadata": {"category": "misc", "importance": importance_b, "last_seen": now},
+                "metadata": {
+                    "category": "misc",
+                    "importance": importance_b,
+                    "last_seen": now,
+                },
             },
         ]
 
@@ -349,7 +359,11 @@ class _CapStore(_FakeStore):
             if where and rec["metadata"].get("user") != where.get("user"):
                 continue
             results.append(
-                {"id": rid, "document": rec["document"], "metadata": dict(rec["metadata"])}
+                {
+                    "id": rid,
+                    "document": rec["document"],
+                    "metadata": dict(rec["metadata"]),
+                }
             )
         return results
 

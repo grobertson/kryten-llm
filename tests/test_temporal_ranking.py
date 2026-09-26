@@ -7,7 +7,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+from kryten_llm.components.context.providers.long_term_memory import (
+    LongTermMemoryProvider,
+)
 from kryten_llm.models.config import RetrievalBoostConfig
 
 # ---------------------------------------------------------------------------

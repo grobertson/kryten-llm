@@ -338,7 +338,9 @@ class ConfidenceDriftSweeper:
                 await update_metadata(updated_ids, updated_metas)
             except Exception as exc:
                 logger.error(
-                    "ConfidenceDriftSweeper: update_metadata failed: %s", exc, exc_info=True
+                    "ConfidenceDriftSweeper: update_metadata failed: %s",
+                    exc,
+                    exc_info=True,
                 )
                 return 0
 
@@ -464,7 +466,10 @@ class CompactionSweeper:
                 total_merged += n
             except Exception as exc:
                 logger.warning(
-                    "CompactionSweeper: error processing user=%s: %s", uid, exc, exc_info=True
+                    "CompactionSweeper: error processing user=%s: %s",
+                    uid,
+                    exc,
+                    exc_info=True,
                 )
 
         if self._monitor is not None:

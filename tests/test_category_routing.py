@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from kryten_llm.components.context.base import ContextRequest
-from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+from kryten_llm.components.context.providers.long_term_memory import (
+    LongTermMemoryProvider,
+)
 
 
 class _FakeEmbedder:
@@ -73,7 +75,11 @@ class TestCategoryRouting:
             "enabled": True,
             "mode": "sections",
             "order": ["preference", "skill", "history"],
-            "labels": {"preference": "Preferences", "skill": "Skills", "history": "History"},
+            "labels": {
+                "preference": "Preferences",
+                "skill": "Skills",
+                "history": "History",
+            },
             "per_category_top_k": {"default": 2},
         }
         frag = _frag(await _provider(ROWS, cfg).provide(_req()), "user_memory")

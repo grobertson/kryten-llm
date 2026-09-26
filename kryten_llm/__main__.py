@@ -49,7 +49,10 @@ def parse_args() -> argparse.Namespace:
         description="Kryten LLM Service - AI-powered chat bot for CyTube"
     )
     parser.add_argument(
-        "--config", type=Path, default=Path("config.json"), help="Path to configuration file"
+        "--config",
+        type=Path,
+        default=Path("config.json"),
+        help="Path to configuration file",
     )
     parser.add_argument(
         "--log-level",
@@ -58,10 +61,14 @@ def parse_args() -> argparse.Namespace:
         help="Logging level",
     )
     parser.add_argument(
-        "--dry-run", action="store_true", help="Generate responses but don't send to chat"
+        "--dry-run",
+        action="store_true",
+        help="Generate responses but don't send to chat",
     )
     parser.add_argument(
-        "--validate-config", action="store_true", help="Validate configuration file and exit"
+        "--validate-config",
+        action="store_true",
+        help="Validate configuration file and exit",
     )
 
     # Phase 7: memory subcommand
@@ -179,7 +186,9 @@ def parse_args() -> argparse.Namespace:
     _add_log_level(compact_p)
     compact_p.add_argument("--user", default=None, help="Compact only this user's facts")
     compact_p.add_argument(
-        "--dry-run", action="store_true", help="Show what would be merged without writing"
+        "--dry-run",
+        action="store_true",
+        help="Show what would be merged without writing",
     )
     compact_p.add_argument(
         "--threshold",
@@ -196,12 +205,15 @@ def parse_args() -> argparse.Namespace:
     )
     _add_log_level(backfill_p)
     backfill_p.add_argument(
-        "--dry-run", action="store_true", help="Report what would be backfilled without writing"
+        "--dry-run",
+        action="store_true",
+        help="Report what would be backfilled without writing",
     )
 
     # Sprint 20.5, Sortie 3: memory reset subcommand (REQ-459)
     reset_p = mem_sub.add_parser(
-        "reset", help="Delete all facts from the memory store (irreversible without backup)"
+        "reset",
+        help="Delete all facts from the memory store (irreversible without backup)",
     )
     _add_log_level(reset_p)
     reset_p.add_argument(
@@ -725,7 +737,9 @@ async def _seed_via_llm(
     dedup, cap enforcement, and the LLM metadata schema (confidence/importance/…)
     are all applied identically to the live path.
     """
-    from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+    from kryten_llm.components.context.providers.long_term_memory import (
+        LongTermMemoryProvider,
+    )
 
     provider = LongTermMemoryProvider.from_config(provider_cfg, config, {})
     assert provider._ext_cfg is not None, "Provider was not built in LLM mode"
@@ -739,7 +753,8 @@ async def _seed_via_llm(
     n_workers = max(1, getattr(args, "workers", 1))
     if n_workers > 8:
         logger.warning(
-            "--workers %d exceeds 8; hardware limits may throttle performance.", n_workers
+            "--workers %d exceeds 8; hardware limits may throttle performance.",
+            n_workers,
         )
 
     # Build worker extractor(s) for the configured provider routing (REQ-512/516).
@@ -887,7 +902,10 @@ async def _seed_via_llm(
                 await queue.put((start, batch, batch_ts_val))
 
             if skipped:
-                logger.info("Skipped %d already-completed batch(es) (checkpoint resume).", skipped)
+                logger.info(
+                    "Skipped %d already-completed batch(es) (checkpoint resume).",
+                    skipped,
+                )
 
             # One sentinel per worker to drain the queue cleanly.
             for _ in worker_extractors:
@@ -953,7 +971,8 @@ async def _seed_via_heuristic(
     emb_cfg = provider_cfg.get("embedder", {"type": "onnx", "model": "all-MiniLM-L6-v2"})
     embedder = build_embedder(emb_cfg)
     store_cfg = provider_cfg.get(
-        "store", {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"}
+        "store",
+        {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"},
     )
     vector_store = build_vector_store(
         store_cfg,
@@ -1092,7 +1111,8 @@ async def cmd_memory_forget(args: argparse.Namespace, config) -> None:
     emb_cfg = provider_cfg.get("embedder", {"type": "onnx"})
     embedder = build_embedder(emb_cfg)
     store_cfg = provider_cfg.get(
-        "store", {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"}
+        "store",
+        {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"},
     )
     store = build_vector_store(
         store_cfg,
@@ -1118,7 +1138,8 @@ async def cmd_memory_recall(args: argparse.Namespace, config) -> None:
     emb_cfg = provider_cfg.get("embedder", {"type": "onnx", "model": "all-MiniLM-L6-v2"})
     embedder = build_embedder(emb_cfg)
     store_cfg = provider_cfg.get(
-        "store", {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"}
+        "store",
+        {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"},
     )
     store = build_vector_store(
         store_cfg,
@@ -1200,7 +1221,8 @@ async def cmd_memory_stats(args: argparse.Namespace, config) -> None:
     emb_cfg = provider_cfg.get("embedder", {"type": "onnx"})
     embedder = build_embedder(emb_cfg)
     store_cfg = provider_cfg.get(
-        "store", {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"}
+        "store",
+        {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"},
     )
     store = build_vector_store(
         store_cfg,
@@ -1262,7 +1284,8 @@ def _build_store_and_embedder(provider_cfg: dict):
     emb_cfg = provider_cfg.get("embedder", {"type": "onnx", "model": "all-MiniLM-L6-v2"})
     embedder = build_embedder(emb_cfg)
     store_cfg = provider_cfg.get(
-        "store", {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"}
+        "store",
+        {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"},
     )
     store = build_vector_store(
         store_cfg,

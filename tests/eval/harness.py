@@ -306,7 +306,9 @@ async def seed_store(store: FakeStore, facts: list[EvalFact], embedder: FakeEmbe
 
 def make_provider(store: FakeStore, embedder: FakeEmbedder) -> Any:
     """Build a minimal LongTermMemoryProvider with fake embedder + store (no ONNX needed)."""
-    from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+    from kryten_llm.components.context.providers.long_term_memory import (
+        LongTermMemoryProvider,
+    )
     from kryten_llm.components.memory.heuristic_extractor import HeuristicFactExtractor
 
     extractor = HeuristicFactExtractor(min_score=10.0)

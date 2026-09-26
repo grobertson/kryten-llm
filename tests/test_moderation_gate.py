@@ -68,7 +68,9 @@ class TestModerationGate:
 
     async def test_unsuccessful_reply_returns_none(self):
         gate = ModerationGate(
-            _FakeClient({"service": "moderator", "success": False, "error": "boom"}), "d", "c"
+            _FakeClient({"service": "moderator", "success": False, "error": "boom"}),
+            "d",
+            "c",
         )
         assert await gate.silenced_users() is None
 

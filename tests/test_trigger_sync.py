@@ -82,7 +82,11 @@ async def test_sync_state_no_change(llm_config: LLMConfig, mock_client):
     engine.last_qualifying_media = {"title": "Same Movie", "duration": 3600}
 
     video = VideoMetadata(
-        title="Same Movie", duration=3600, type="movie", queued_by="user", timestamp=datetime.now()
+        title="Same Movie",
+        duration=3600,
+        type="movie",
+        queued_by="user",
+        timestamp=datetime.now(),
     )
 
     # Mock the kv_store functions

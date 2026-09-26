@@ -161,7 +161,11 @@ class TestInspectUserCommand:
             {
                 "id": f"fact{i}",
                 "document": f"Fact number {i}",
-                "metadata": {"category": "preference", "created_at": "2024-01-01", "importance": i},
+                "metadata": {
+                    "category": "preference",
+                    "created_at": "2024-01-01",
+                    "importance": i,
+                },
             }
             for i in range(1, 6)
         ]
@@ -231,7 +235,11 @@ class TestInspectUserCommand:
                 "id": "f1",
                 "document": "kung fu fan",
                 "embedding": [0.1] * 384,  # should be stripped
-                "metadata": {"category": "pref", "importance": 2, "created_at": "2024-01-01"},
+                "metadata": {
+                    "category": "pref",
+                    "importance": 2,
+                    "created_at": "2024-01-01",
+                },
             }
         ]
         store = _make_store(records)

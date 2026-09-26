@@ -18,9 +18,17 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Literal
 
-from kryten_llm.components.context.base import ContextFragment, ContextRequest, register_provider
+from kryten_llm.components.context.base import (
+    ContextFragment,
+    ContextRequest,
+    register_provider,
+)
 from kryten_llm.components.memory.embedder import Embedder, build_embedder
-from kryten_llm.components.memory.extractor import EXTRACTOR_REGISTRY, ExtractedFact, Fact
+from kryten_llm.components.memory.extractor import (
+    EXTRACTOR_REGISTRY,
+    ExtractedFact,
+    Fact,
+)
 from kryten_llm.components.memory.heuristic_extractor import (
     HeuristicFactExtractor,
     is_candidate,
@@ -286,7 +294,11 @@ class LongTermMemoryProvider:
         self._proactive_threshold: float = 0.80
         self._proactive_min_confidence: float = 0.70
         self._proactive_priority: int = 39
-        self._proactive_fire_on: set[str] = {"mention", "trigger_word", "auto_participation"}
+        self._proactive_fire_on: set[str] = {
+            "mention",
+            "trigger_word",
+            "auto_participation",
+        }
         self._proactive_drives_participation: bool = False
 
     # ------------------------------------------------------------------
@@ -323,7 +335,8 @@ class LongTermMemoryProvider:
         embedder = build_embedder(emb_cfg)
 
         store_cfg = pcfg.get(
-            "store", {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"}
+            "store",
+            {"backend": "chroma", "path": "./data/chroma", "collection": "user_facts"},
         )
         vector_store = build_vector_store(
             store_cfg,
@@ -426,7 +439,12 @@ class LongTermMemoryProvider:
         provider._proactive_threshold = float(proactive_cfg.get("threshold", 0.80))
         provider._proactive_min_confidence = float(proactive_cfg.get("min_confidence", 0.70))
         provider._proactive_priority = int(proactive_cfg.get("priority", 39))
-        _valid_fire_on = {"mention", "trigger_word", "auto_participation", "media_change"}
+        _valid_fire_on = {
+            "mention",
+            "trigger_word",
+            "auto_participation",
+            "media_change",
+        }
         fire_on_raw = list(
             proactive_cfg.get("fire_on", ["mention", "trigger_word", "auto_participation"])
         )
@@ -811,7 +829,11 @@ class LongTermMemoryProvider:
         ``speaker_signals`` carries novelty / importance / user_depth values for
         the Sprint 11 engagement score (REQ-221).
         """
-        _no_signals: dict[str, float] = {"novelty": 0.0, "max_importance": 0.0, "user_depth": 0.0}
+        _no_signals: dict[str, float] = {
+            "novelty": 0.0,
+            "max_importance": 0.0,
+            "user_depth": 0.0,
+        }
 
         if self._relate_to_message:
             query_vec = await self._message_query_vector(req)

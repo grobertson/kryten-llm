@@ -18,7 +18,11 @@ import re
 import unicodedata
 from typing import Any
 
-from kryten_llm.components.memory.extractor import FACT_CATEGORIES, Fact, register_extractor
+from kryten_llm.components.memory.extractor import (
+    FACT_CATEGORIES,
+    Fact,
+    register_extractor,
+)
 from kryten_llm.components.memory.safety import is_safe_message
 
 # ---------------------------------------------------------------------------

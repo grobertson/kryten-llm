@@ -111,7 +111,12 @@ class TestMessageListener:
     async def test_filter_empty_message(self, llm_config: LLMConfig):
         """Test that empty messages pass if they have required fields."""
         listener = MessageListener(llm_config)
-        message = {"username": "testuser", "msg": "", "time": 1640000000, "meta": {"rank": 1}}
+        message = {
+            "username": "testuser",
+            "msg": "",
+            "time": 1640000000,
+            "meta": {"rank": 1},
+        }
         result = await listener.filter_message(message)
 
         # Empty messages are valid, they just won't trigger anything

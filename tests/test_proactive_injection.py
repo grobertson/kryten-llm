@@ -8,7 +8,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from kryten_llm.components.context.base import ContextRequest
-from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+from kryten_llm.components.context.providers.long_term_memory import (
+    LongTermMemoryProvider,
+)
 from tests.eval.harness import FakeEmbedder, FakeStore
 
 # ---------------------------------------------------------------------------
@@ -26,7 +28,10 @@ def _unit(dims: int, *hot: int) -> list[float]:
 
 def _req(username: str = "alice", message: str = "hello", trigger_type: str = "mention"):
     return ContextRequest(
-        username=username, message=message, trigger={"type": trigger_type}, channel="test"
+        username=username,
+        message=message,
+        trigger={"type": trigger_type},
+        channel="test",
     )
 
 

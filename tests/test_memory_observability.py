@@ -6,7 +6,9 @@ import logging
 from unittest.mock import Mock
 
 from kryten_llm.components.context.base import ContextRequest
-from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+from kryten_llm.components.context.providers.long_term_memory import (
+    LongTermMemoryProvider,
+)
 from kryten_llm.components.health_monitor import ServiceHealthMonitor
 from kryten_llm.components.metrics_server import MetricsServer
 from kryten_llm.models.config import ServiceMetadata
@@ -14,7 +16,8 @@ from kryten_llm.models.config import ServiceMetadata
 
 def _hm():
     return ServiceHealthMonitor(
-        ServiceMetadata(service_name="t", service_version="0"), Mock(spec=logging.Logger)
+        ServiceMetadata(service_name="t", service_version="0"),
+        Mock(spec=logging.Logger),
     )
 
 
@@ -134,7 +137,10 @@ class TestProviderMetrics:
     async def test_records_silenced_exclusion(self):
         hm = _hm()
         store = _FakeStore(
-            [_row("a1", "alice", "loves synthwave"), _row("c1", "carol", "loves synthwave")]
+            [
+                _row("a1", "alice", "loves synthwave"),
+                _row("c1", "carol", "loves synthwave"),
+            ]
         )
         provider = LongTermMemoryProvider(
             embedder=_FakeEmbedder(),
@@ -144,11 +150,18 @@ class TestProviderMetrics:
             min_similarity=0.0,
             cross_user_enabled=True,
             moderation_gate=_FakeGate(frozenset({"carol"})),
-            topical_cfg={"enabled": True, "fire_on": ["auto_participation"], "min_similarity": 0.0},
+            topical_cfg={
+                "enabled": True,
+                "fire_on": ["auto_participation"],
+                "min_similarity": 0.0,
+            },
             health_monitor=hm,
         )
         req = ContextRequest(
-            username="dave", message="hi", trigger={"type": "auto_participation"}, channel="lounge"
+            username="dave",
+            message="hi",
+            trigger={"type": "auto_participation"},
+            channel="lounge",
         )
         await provider.provide(req)
         assert hm._memory_silenced_excluded == 1
@@ -165,11 +178,18 @@ class TestProviderMetrics:
             cross_user_enabled=True,
             moderation_gate=_FakeGate(None),  # gate unavailable
             gate_fail_closed=True,
-            topical_cfg={"enabled": True, "fire_on": ["auto_participation"], "min_similarity": 0.0},
+            topical_cfg={
+                "enabled": True,
+                "fire_on": ["auto_participation"],
+                "min_similarity": 0.0,
+            },
             health_monitor=hm,
         )
         req = ContextRequest(
-            username="dave", message="hi", trigger={"type": "auto_participation"}, channel="lounge"
+            username="dave",
+            message="hi",
+            trigger={"type": "auto_participation"},
+            channel="lounge",
         )
         await provider.provide(req)
         assert hm._memory_gate_fail_closed == 1

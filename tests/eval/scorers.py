@@ -305,7 +305,11 @@ def score_calibration(records: list[dict]) -> CalibrationReport:
     Returns:
         A ``CalibrationReport`` with per-tier stats and a monotonicity flag.
     """
-    tier_buckets: dict[str, list[tuple[float, int]]] = {"low": [], "mid": [], "high": []}
+    tier_buckets: dict[str, list[tuple[float, int]]] = {
+        "low": [],
+        "mid": [],
+        "high": [],
+    }
 
     for r in records:
         meta = r.get("metadata") or {}

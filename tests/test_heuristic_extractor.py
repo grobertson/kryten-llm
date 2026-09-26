@@ -144,7 +144,10 @@ class TestHeuristicFactExtractor:
     @pytest.mark.asyncio
     async def test_ignores_other_users(self, extractor):
         messages = [
-            {"username": "bob", "message": "I love kung fu movies so much because they rock"},
+            {
+                "username": "bob",
+                "message": "I love kung fu movies so much because they rock",
+            },
             {"username": "alice", "message": "I prefer horror films honestly"},
         ]
         facts = await extractor.extract(messages, "alice")
@@ -165,8 +168,14 @@ class TestHeuristicFactExtractor:
     @pytest.mark.asyncio
     async def test_deduplicates(self, extractor):
         messages = [
-            {"username": "alice", "message": "I love action movies because they are great"},
-            {"username": "alice", "message": "I love action movies because they are great"},
+            {
+                "username": "alice",
+                "message": "I love action movies because they are great",
+            },
+            {
+                "username": "alice",
+                "message": "I love action movies because they are great",
+            },
         ]
         facts = await extractor.extract(messages, "alice")
         # Should not produce two identical facts

@@ -487,10 +487,12 @@ class ServiceHealthMonitor:
                 ).healthy,
                 "llm_providers": llm_providers_status,
                 "rate_limiter_active": self._component_health.get(
-                    "rate_limiter", ComponentHealth("rate_limiter", True, "", datetime.now())
+                    "rate_limiter",
+                    ComponentHealth("rate_limiter", True, "", datetime.now()),
                 ).healthy,
                 "spam_detector_active": self._component_health.get(
-                    "spam_detector", ComponentHealth("spam_detector", True, "", datetime.now())
+                    "spam_detector",
+                    ComponentHealth("spam_detector", True, "", datetime.now()),
                 ).healthy,
                 "messages_processed": health.metrics["messages_processed"],
                 "responses_sent": health.metrics["responses_sent"],

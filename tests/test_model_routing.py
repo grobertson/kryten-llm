@@ -79,7 +79,10 @@ class TestContextSignalCompute:
             trigger_priority=0.0,
         )
         cs = ContextSignal(
-            fragment_count=5, budget_fraction=1.0, avg_confidence=1.0, trigger_priority=1.0
+            fragment_count=5,
+            budget_fraction=1.0,
+            avg_confidence=1.0,
+            trigger_priority=1.0,
         )
         score = compute_signal(cs, weights)
         assert score == 0.0
@@ -98,20 +101,32 @@ class TestContextSignalCompute:
     def test_fragment_count_capped(self):
         """REQ-310: fragment_count capped at fragment_count_max."""
         cs_over = ContextSignal(
-            fragment_count=100, budget_fraction=0.0, avg_confidence=0.0, trigger_priority=0.0
+            fragment_count=100,
+            budget_fraction=0.0,
+            avg_confidence=0.0,
+            trigger_priority=0.0,
         )
         cs_at = ContextSignal(
-            fragment_count=8, budget_fraction=0.0, avg_confidence=0.0, trigger_priority=0.0
+            fragment_count=8,
+            budget_fraction=0.0,
+            avg_confidence=0.0,
+            trigger_priority=0.0,
         )
         w = SignalWeightsConfig(
-            fragment_count=1.0, budget_fraction=0.0, avg_confidence=0.0, trigger_priority=0.0
+            fragment_count=1.0,
+            budget_fraction=0.0,
+            avg_confidence=0.0,
+            trigger_priority=0.0,
         )
         assert compute_signal(cs_over, w) == compute_signal(cs_at, w)
 
     def test_deterministic(self):
         """REQ-310: same inputs → same output."""
         cs = ContextSignal(
-            fragment_count=3, budget_fraction=0.4, avg_confidence=0.6, trigger_priority=0.5
+            fragment_count=3,
+            budget_fraction=0.4,
+            avg_confidence=0.6,
+            trigger_priority=0.5,
         )
         w = _default_weights()
         assert compute_signal(cs, w) == compute_signal(cs, w)
@@ -119,7 +134,10 @@ class TestContextSignalCompute:
     def test_missing_fragments_default_signal(self):
         """REQ-311: zero fragments → signal not zero (confidence + trigger still contribute)."""
         cs = ContextSignal(
-            fragment_count=0, budget_fraction=0.0, avg_confidence=0.5, trigger_priority=0.5
+            fragment_count=0,
+            budget_fraction=0.0,
+            avg_confidence=0.5,
+            trigger_priority=0.5,
         )
         score = compute_signal(cs, _default_weights())
         assert score > 0.0  # avg_confidence=0.5 + trigger_priority=0.5 contribute

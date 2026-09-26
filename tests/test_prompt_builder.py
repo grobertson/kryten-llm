@@ -274,7 +274,11 @@ class TestPromptBuilderPhase3ContextInjection:
         builder = PromptBuilder(llm_config)
 
         context = {
-            "current_video": {"title": "Test Movie", "duration": 7200, "queued_by": "alice"},
+            "current_video": {
+                "title": "Test Movie",
+                "duration": 7200,
+                "queued_by": "alice",
+            },
             "recent_messages": [
                 {"username": "bob", "message": "Great choice!"},
                 {"username": "charlie", "message": "Classic film"},
@@ -294,7 +298,11 @@ class TestPromptBuilderPhase3ContextInjection:
         builder = PromptBuilder(llm_config)
 
         context = {
-            "current_video": {"title": "Kung Fu Movie", "duration": 5400, "queued_by": "user1"},
+            "current_video": {
+                "title": "Kung Fu Movie",
+                "duration": 5400,
+                "queued_by": "user1",
+            },
             "recent_messages": [{"username": "user2", "message": "Love this film"}],
         }
         trigger_context = "Discuss martial arts expertise"
@@ -357,7 +365,11 @@ class TestPromptBuilderPhase3ContextInjection:
         builder = PromptBuilder(llm_config)
 
         context = {
-            "current_video": {"title": "Video Title", "duration": 5400, "queued_by": "user1"},
+            "current_video": {
+                "title": "Video Title",
+                "duration": 5400,
+                "queued_by": "user1",
+            },
             "recent_messages": [{"username": "user2", "message": "Chat message"}],
         }
         trigger_context = "Trigger context"
@@ -399,7 +411,10 @@ class TestPromptBuilderPhase3ContextInjection:
         trigger_context = "Important trigger context"
 
         prompt = builder.build_user_prompt(
-            "testuser", "Important user question", trigger_context=trigger_context, context=context
+            "testuser",
+            "Important user question",
+            trigger_context=trigger_context,
+            context=context,
         )
 
         # Should be truncated to fit
@@ -441,7 +456,11 @@ class TestPromptBuilderPhase3ContextInjection:
         builder = PromptBuilder(llm_config)
 
         context = {
-            "current_video": {"title": "Test Movie", "duration": 5400, "queued_by": "user1"},
+            "current_video": {
+                "title": "Test Movie",
+                "duration": 5400,
+                "queued_by": "user1",
+            },
             "recent_messages": [{"username": "user2", "message": "Message"}],
         }
 

@@ -8,7 +8,11 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from kryten_llm.components.context.base import ContextFragment, ContextRequest, register_provider
+from kryten_llm.components.context.base import (
+    ContextFragment,
+    ContextRequest,
+    register_provider,
+)
 
 if TYPE_CHECKING:
     from kryten_llm.components.context_manager import ContextManager

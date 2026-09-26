@@ -14,7 +14,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from kryten_llm.components.memory.engagement import EngagementSignals, EngagementWeights, compute
+from kryten_llm.components.memory.engagement import (
+    EngagementSignals,
+    EngagementWeights,
+    compute,
+)
 
 # ---------------------------------------------------------------------------
 # Sortie 1: Engagement score formula (REQ-220–225)
@@ -26,7 +30,10 @@ class TestEngagementScore:
 
     def _w(self, **kw) -> EngagementWeights:
         return EngagementWeights(
-            **{**dict(novelty=0.5, topical=0.3, mood=0.1, importance=0.1, max_bias=1.0), **kw}
+            **{
+                **dict(novelty=0.5, topical=0.3, mood=0.1, importance=0.1, max_bias=1.0),
+                **kw,
+            }
         )
 
     def test_all_zero_signals_returns_zero(self):
@@ -303,7 +310,8 @@ class TestEagernessGate:
 
     async def test_rate_limits_not_bypassed(self):
         """The score gate never bypasses traditional trigger/rate-limit logic (REQ-242).
-        This test verifies that mentions still go through the standard path regardless."""
+        This test verifies that mentions still go through the standard path regardless.
+        """
         from kryten_llm.components.trigger_engine import TriggerEngine
 
         config = _make_trigger_config(eagerness=0.99)

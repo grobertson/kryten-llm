@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from kryten_llm.components.context.base import ContextRequest
-from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+from kryten_llm.components.context.providers.long_term_memory import (
+    LongTermMemoryProvider,
+)
 
 
 class _FakeEmbedder:
@@ -72,7 +74,10 @@ def _provider(rows, *, warmup=2, gate=None, embedder=None):
 
 def _req(user="dave"):
     return ContextRequest(
-        username=user, message="hi", trigger={"type": "auto_participation"}, channel="lounge"
+        username=user,
+        message="hi",
+        trigger={"type": "auto_participation"},
+        channel="lounge",
     )
 
 

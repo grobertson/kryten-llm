@@ -22,7 +22,12 @@ class TestLLMManagerPhase3:
             channels=[{"channel": "test", "domain": "test"}],
             llm_providers={
                 "ollama": LLMProvider(
-                    name="ollama", type="openai", base_url="x", api_key="x", model="x", priority=10
+                    name="ollama",
+                    type="openai",
+                    base_url="x",
+                    api_key="x",
+                    model="x",
+                    priority=10,
                 ),
                 "openrouter": LLMProvider(
                     name="openrouter",
@@ -33,7 +38,12 @@ class TestLLMManagerPhase3:
                     priority=20,
                 ),
                 "local": LLMProvider(
-                    name="local", type="openai", base_url="x", api_key="x", model="x", priority=5
+                    name="local",
+                    type="openai",
+                    base_url="x",
+                    api_key="x",
+                    model="x",
+                    priority=5,
                 ),
             },
             default_provider_priority=["ollama", "openrouter"],
@@ -157,7 +167,10 @@ class TestLLMManagerPhase3:
         manager = LLMManager(llm_config)
 
         request = LLMRequest(
-            system_prompt="You are a bot", user_prompt="Hello", temperature=0.7, max_tokens=100
+            system_prompt="You are a bot",
+            user_prompt="Hello",
+            temperature=0.7,
+            max_tokens=100,
         )
 
         mock_response = LLMResponse(
@@ -310,7 +323,10 @@ class TestLLMManagerPhase3:
 
         provider = list(manager.providers.values())[0]
         request = LLMRequest(
-            system_prompt="You are a bot", user_prompt="Hello", temperature=0.7, max_tokens=100
+            system_prompt="You are a bot",
+            user_prompt="Hello",
+            temperature=0.7,
+            max_tokens=100,
         )
 
         mock_api_response = {
@@ -342,7 +358,10 @@ class TestLLMManagerPhase3:
         manager = LLMManager(llm_config)
 
         provider = list(manager.providers.values())[0]
-        provider.custom_headers = {"HTTP-Referer": "https://example.com", "X-Title": "Test Bot"}
+        provider.custom_headers = {
+            "HTTP-Referer": "https://example.com",
+            "X-Title": "Test Bot",
+        }
 
         request = LLMRequest(system_prompt="You are a bot", user_prompt="Hello")
 
@@ -404,7 +423,10 @@ class TestLLMManagerPhase3:
         mock_response = AsyncMock()
         mock_response.raise_for_status = Mock(
             side_effect=aiohttp.ClientResponseError(
-                request_info=Mock(), history=(), status=500, message="Internal Server Error"
+                request_info=Mock(),
+                history=(),
+                status=500,
+                message="Internal Server Error",
             )
         )
 
@@ -455,7 +477,9 @@ class TestLLMManagerPhase3:
         manager = LLMManager(llm_config)
 
         request = LLMRequest(
-            system_prompt="You are a bot", user_prompt="Hello", preferred_provider="openrouter"
+            system_prompt="You are a bot",
+            user_prompt="Hello",
+            preferred_provider="openrouter",
         )
 
         mock_response = LLMResponse(

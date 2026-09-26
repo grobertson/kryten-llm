@@ -149,7 +149,12 @@ async def test_newest_batch_within_file_processed_first(tmp_path: Path) -> None:
     # 6 messages, batch_size=2 → batches [0:2], [2:4], [4:6].
     # Expected extraction order: [4:6] → [2:4] → [0:2].
     msgs = [
-        {"username": "u", "message": f"m{i}", "time": f"10:0{i}:00", "date": "2024-03-01"}
+        {
+            "username": "u",
+            "message": f"m{i}",
+            "time": f"10:0{i}:00",
+            "date": "2024-03-01",
+        }
         for i in range(6)
     ]
 
@@ -194,7 +199,12 @@ async def test_each_batch_is_internally_chronological(tmp_path: Path) -> None:
     log_file.write_text("placeholder")
 
     msgs = [
-        {"username": "u", "message": f"m{i}", "time": f"10:{i:02d}:00", "date": "2024-03-01"}
+        {
+            "username": "u",
+            "message": f"m{i}",
+            "time": f"10:{i:02d}:00",
+            "date": "2024-03-01",
+        }
         for i in range(8)
     ]
 

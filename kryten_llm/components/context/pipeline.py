@@ -56,8 +56,12 @@ class ContextPipeline:
         REQ-002, REQ-007.
         """
         # Import built-in providers here to avoid circular imports at module level
-        from kryten_llm.components.context.providers.chat_history import ChatHistoryProvider
-        from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+        from kryten_llm.components.context.providers.chat_history import (
+            ChatHistoryProvider,
+        )
+        from kryten_llm.components.context.providers.long_term_memory import (
+            LongTermMemoryProvider,
+        )
         from kryten_llm.components.context.providers.video import VideoContextProvider
 
         # Ensure built-ins are registered
@@ -142,7 +146,9 @@ class ContextPipeline:
 
     def _collect_engagement_signals(self) -> "Any | None":
         """Return the last EngagementSignals from the LTM provider, or None (REQ-223)."""
-        from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+        from kryten_llm.components.context.providers.long_term_memory import (
+            LongTermMemoryProvider,
+        )
 
         for provider in self._providers:
             if isinstance(provider, LongTermMemoryProvider):

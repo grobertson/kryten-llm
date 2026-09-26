@@ -314,7 +314,12 @@ class TestConfidenceWeightedRetrieval:
     def test_missing_confidence_defaults_to_half(self):
         """Facts without confidence field default to 0.5 (REQ-296)."""
         provider = self._make_provider_for_ranking(0.5)
-        result = {"id": "f1", "document": "test", "metadata": {"importance": 1}, "distance": 0.2}
+        result = {
+            "id": "f1",
+            "document": "test",
+            "metadata": {"importance": 1},
+            "distance": 0.2,
+        }
         # Should not raise; defaults to 0.5
         ranked = provider._rank_with_boost([result])
         assert ranked[0]["id"] == "f1"
@@ -346,7 +351,13 @@ class TestHedgedTemplate:
     async def test_speaker_scope_populates_confidence_on_fragment(self):
         """_run_speaker_scope sets .confidence on the user_memory fragment (REQ-300)."""
         from kryten_llm.components.context.base import ContextRequest
-        from tests.eval.harness import EvalFact, FakeEmbedder, FakeStore, make_provider, seed_store
+        from tests.eval.harness import (
+            EvalFact,
+            FakeEmbedder,
+            FakeStore,
+            make_provider,
+            seed_store,
+        )
 
         store = FakeStore()
         embedder = FakeEmbedder()

@@ -35,7 +35,9 @@ class TriggerEngine:
         # Sort name variations by length (longest first) to match longer names first
         # This prevents "cynthia" from matching "cynthiarothbot"
         self.name_variations = sorted(
-            [name.lower() for name in config.personality.name_variations], key=len, reverse=True
+            [name.lower() for name in config.personality.name_variations],
+            key=len,
+            reverse=True,
         )
 
         # Phase 2: Load enabled triggers and sort by priority (REQ-001, REQ-007)
@@ -208,7 +210,10 @@ class TriggerEngine:
         if signals is None:
             return 0.0
         try:
-            from kryten_llm.components.memory.engagement import EngagementWeights, compute
+            from kryten_llm.components.memory.engagement import (
+                EngagementWeights,
+                compute,
+            )
 
             weights = EngagementWeights.from_config(self.config.auto_participation.engagement)
             return compute(signals, weights)
@@ -476,7 +481,11 @@ class TriggerEngine:
 
             # Using kryten-py kv_store functions to access KV
             data = await kv_get(
-                bucket, "last_qualifying_media", default=None, parse_json=True, logger=logger
+                bucket,
+                "last_qualifying_media",
+                default=None,
+                parse_json=True,
+                logger=logger,
             )
             if data:
                 self.last_qualifying_media = data
@@ -603,7 +612,7 @@ class TriggerEngine:
         template_data = {
             "current_media_title": title,
             "current_media_duration": f"{duration // 60}m",
-            "previous_media_title": previous.get("title", "Unknown") if previous else "None",
+            "previous_media_title": (previous.get("title", "Unknown") if previous else "None"),
             "transition_explanation": config.transition_explanation,
         }
 

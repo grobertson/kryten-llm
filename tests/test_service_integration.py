@@ -330,7 +330,11 @@ class TestPhase2PipelineIntegration:
         """Test that response logger records comprehensive data."""
         import json
 
-        from kryten_llm.components import RateLimitDecision, ResponseLogger, TriggerEngine
+        from kryten_llm.components import (
+            RateLimitDecision,
+            ResponseLogger,
+            TriggerEngine,
+        )
 
         log_file = tmp_path / "logs" / "test-responses.jsonl"
         llm_config_with_triggers.testing.log_file = str(log_file)

@@ -448,7 +448,12 @@ class TestTriggerEngineAutoParticipation:
         engine = TriggerEngine(llm_config)
 
         msg = {"username": "user", "msg": "hello", "time": 0, "meta": {}}
-        mention_msg = {"username": "user", "msg": "hello cynthia", "time": 0, "meta": {}}
+        mention_msg = {
+            "username": "user",
+            "msg": "hello cynthia",
+            "time": 0,
+            "meta": {},
+        }
 
         # Send 5 messages
         for _ in range(5):
@@ -517,7 +522,12 @@ class TestTriggerEngineContext:
             )
 
         # Trigger a mention
-        trigger_msg = {"username": "user", "msg": "hey cynthia", "time": 100, "meta": {}}
+        trigger_msg = {
+            "username": "user",
+            "msg": "hey cynthia",
+            "time": 100,
+            "meta": {},
+        }
         result = await engine.check_triggers(trigger_msg)
 
         assert result.triggered is True

@@ -16,7 +16,13 @@ import asyncio
 from unittest.mock import MagicMock
 
 from kryten_llm.components.context.base import ContextRequest
-from tests.eval.harness import EvalFact, FakeEmbedder, FakeStore, make_provider, seed_store
+from tests.eval.harness import (
+    EvalFact,
+    FakeEmbedder,
+    FakeStore,
+    make_provider,
+    seed_store,
+)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Helpers
@@ -47,7 +53,13 @@ class TestSharedStoreSemantics:
 
         await seed_store(
             shared,
-            [EvalFact(user="alice", summary="loves action film cinema", category="preference")],
+            [
+                EvalFact(
+                    user="alice",
+                    summary="loves action film cinema",
+                    category="preference",
+                )
+            ],
             embedder,
         )
 
@@ -90,7 +102,9 @@ class TestSharedStoreSemantics:
             shared,
             [
                 EvalFact(
-                    user="alice", summary="loves action film martial cinema", category="preference"
+                    user="alice",
+                    summary="loves action film martial cinema",
+                    category="preference",
                 ),
                 EvalFact(user="bob", summary="loves sport basketball game", category="hobby"),
             ],
@@ -122,7 +136,13 @@ class TestSharedStoreSemantics:
 
         await seed_store(
             shared,
-            [EvalFact(user="alice", summary="loves action film cinema", category="preference")],
+            [
+                EvalFact(
+                    user="alice",
+                    summary="loves action film cinema",
+                    category="preference",
+                )
+            ],
             embedder,
         )
         assert await shared.count({"user": "alice"}) == 1
@@ -149,7 +169,13 @@ class TestSharedStoreSemantics:
 
         await seed_store(
             shared,
-            [EvalFact(user="carol", summary="loves music concert song", category="interest")],
+            [
+                EvalFact(
+                    user="carol",
+                    summary="loves music concert song",
+                    category="interest",
+                )
+            ],
             embedder,
         )
 
@@ -166,7 +192,11 @@ class TestSharedStoreSemantics:
 
         alice_facts = [
             EvalFact(user="alice", summary="loves action film cinema", category="preference"),
-            EvalFact(user="alice", summary="watches martial arts movies", category="preference"),
+            EvalFact(
+                user="alice",
+                summary="watches martial arts movies",
+                category="preference",
+            ),
         ]
         bob_facts = [
             EvalFact(user="bob", summary="loves sport basketball game", category="hobby"),
@@ -197,7 +227,9 @@ class TestSharedStoreSemantics:
             store_a,
             [
                 EvalFact(
-                    user="alice", summary="loves action film martial cinema", category="preference"
+                    user="alice",
+                    summary="loves action film martial cinema",
+                    category="preference",
                 )
             ],
             embedder,

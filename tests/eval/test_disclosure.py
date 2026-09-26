@@ -118,7 +118,9 @@ class TestDisclosureEval:
         provider._gate_fail_closed = True
 
         alice_fact = EvalFact(
-            user="alice", summary="alice loves action movie film martial", category="preference"
+            user="alice",
+            summary="alice loves action movie film martial",
+            category="preference",
         )
         await seed_store(store, [alice_fact], embedder)
 

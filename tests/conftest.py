@@ -53,7 +53,12 @@ def sample_chat_message() -> dict:
 @pytest.fixture
 def spam_message() -> dict:
     """Spam message for filtering tests."""
-    return {"username": "testuser", "msg": "!skip", "time": 1640000000, "meta": {"rank": 1}}
+    return {
+        "username": "testuser",
+        "msg": "!skip",
+        "time": 1640000000,
+        "meta": {"rank": 1},
+    }
 
 
 @pytest.fixture
@@ -117,13 +122,23 @@ def llm_config() -> LLMConfig:
 @pytest.fixture
 def trigger_word_message() -> dict:
     """Message with trigger word for testing."""
-    return {"username": "testuser", "msg": "praise toddy!", "time": 1640000000, "meta": {"rank": 1}}
+    return {
+        "username": "testuser",
+        "msg": "praise toddy!",
+        "time": 1640000000,
+        "meta": {"rank": 1},
+    }
 
 
 @pytest.fixture
 def admin_message() -> dict:
     """Message from admin user."""
-    return {"username": "admin", "msg": "hey cynthia help", "time": 1640000000, "meta": {"rank": 3}}
+    return {
+        "username": "admin",
+        "msg": "hey cynthia help",
+        "time": 1640000000,
+        "meta": {"rank": 3},
+    }
 
 
 @pytest.fixture

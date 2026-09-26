@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import pytest
 
-from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+from kryten_llm.components.context.providers.long_term_memory import (
+    LongTermMemoryProvider,
+)
 from kryten_llm.components.llm_manager import LLMManager
 from kryten_llm.components.memory.extractor import EXTRACTOR_REGISTRY
 from kryten_llm.components.memory.heuristic_extractor import HeuristicFactExtractor
