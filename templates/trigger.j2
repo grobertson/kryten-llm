@@ -23,7 +23,7 @@ Active Users: {{ active_users | join(', ') }}
 Current conversation. Be natural, engaging, and relevant:
 ```
 {% for msg in chat_history[-30:] %}
-{{ msg.username }}: {{ msg.message }}\n
+{{ msg.username }}: {{ msg.message }}
 {% endfor %}
 ```
 {% endif %}
@@ -33,21 +33,14 @@ Context: {{ trigger.context }}
 {% endif %}
 
 {% if user_memory %}
-{% if temporal_hedge_enabled %}
-  {% if recency_days is not none and recency_days >= temporal_old_threshold %}
-(From some time ago — things may have changed) {{ user_memory }}
-  {% elif recency_days is not none and recency_days >= temporal_recent_threshold %}
-(A while back) {{ user_memory }}
-  {% else %}
-{{ user_memory }}
-  {% endif %}
-{% elif confidence is defined and confidence is not none and confidence < hedge_above and hedge_enabled %}
-I think {{ user_memory }}
+{% if temporal_hedge_enabled and recency_days is not none and recency_days >= temporal_recent_threshold %}
+Saved notes about this person (these may be out of date):
 {% else %}
-{{ user_memory }}
+Saved notes about this person:
 {% endif %}
+{{ user_memory }}
 {% endif %}
 
 {% if proactive_memory %}
-(Just to mention: {{ proactive_memory }})
+(One more saved detail: {{ proactive_memory }})
 {% endif %}

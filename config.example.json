@@ -42,7 +42,18 @@
       "rothrock",
       "cynthiarothbot",
       "rothbot"
-    ]
+    ],
+    "_rules_comment": "Hard behavioural and formatting constraints, rendered into the system prompt as 'Rules you must always follow'. Keep prohibitions here rather than burying them in character_description, and declare this bot's own formatting policy here - do NOT rely on a global default, since bots differ (plain text vs markdown). The response-length limit is NOT listed here; it is rendered from max_message_chars.",
+    "rules": [
+      "Stay in character at all times.",
+      "Be natural and conversational.",
+      "Be as terse as possible while still conveying your message.",
+      "Never use HTML tags or markdown formatting.",
+      "Do not start responses with your character name.",
+      "Be witty and humorous, but never mean-spirited or insulting."
+    ],
+    "_max_message_chars_comment": "Soft response-length target announced in the system prompt. Should sit just under formatting.max_message_length (the hard truncation limit) so the model stops before it gets cut. This is rendered automatically - do not also add a 'keep responses under N characters' rule to the list above, or it will appear twice.",
+    "max_message_chars": 240
   },
   "llm_providers": {
     "local": {
@@ -209,12 +220,14 @@
         },
         "category_routing": {
           "_comment": "Present the speaker's facts as labeled sections by category (Sortie 4). mode 'sections' = one fragment with headed sections; 'fragments' = one fragment per category (independently budget-trimmable via the priority map). Disabled = flat list (default).",
+          "_categories_comment": "Keys MUST come from kryten_llm.components.memory.extractor.FACT_CATEGORIES: preference, habit, past, life_context, self_description, misc. Categories not listed here still render (Title-Cased) but fall back to per_category_top_k.default and, in 'fragments' mode, priority.default.",
+          "_top_k_note": "While category_routing.enabled=true the effective per-turn fact count is sum(per_category_top_k) over the categories present - retrieval.top_k is NOT applied on this path.",
           "enabled": false,
           "mode": "sections",
-          "order": ["preference", "skill", "history", "self_description", "habit"],
-          "labels": { "preference": "Preferences", "skill": "Skills", "history": "History", "self_description": "About them", "habit": "Habits" },
-          "per_category_top_k": { "default": 2, "preference": 3 },
-          "priority": { "preference": 42, "skill": 40, "history": 36, "default": 34 }
+          "order": ["preference", "life_context", "habit", "past", "self_description", "misc"],
+          "labels": { "preference": "Preferences", "life_context": "About them", "habit": "Habits", "past": "History", "self_description": "In their own words", "misc": "Other things" },
+          "per_category_top_k": { "preference": 4, "life_context": 3, "habit": 3, "past": 3, "self_description": 2, "misc": 2, "default": 3 },
+          "priority": { "preference": 42, "self_description": 40, "life_context": 38, "habit": 36, "past": 34, "misc": 26, "default": 34 }
         },
         "room_awareness": {
           "_comment": "Surface facts for OTHER people currently in the room (Sortie 2), derived from recent chatters. Requires cross_user.enabled=true; silenced users excluded.",
@@ -345,7 +358,8 @@
           "scoring": {
             "dedup_novelty_max": 0.15,
             "importance_increment_below": 0.25,
-            "importance_cap": 10000
+            "_importance_cap_comment": "Normalizer for the importance ranking axis is log(1+importance)/log(1+importance_cap). A cap far above any achievable importance flattens the axis to near-zero. 25 matches the observed ceiling for a heavily-corroborated fact; 10000 (the old value) reduced the axis to a 0.04-0.18 swing against a 0.3-0.9 cosine range.",
+            "importance_cap": 25
           },
           "cadence": {
             "batch_max_size": 6,
@@ -354,10 +368,13 @@
             "max_inflight_batches_per_user": 2
           },
           "retrieval_boost": {
+            "_comment": "Ranking score = similarity + importance_weight*norm_imp + recency_weight*recency + confidence_weight*confidence. Each weight is on a 0-1 scale; cosine similarity alone spans ~0.3-0.9, so the boost terms are small relative to it.",
             "importance_weight": 0.2,
             "recency_weight": 0.1,
-            "_recency_half_life_days_comment": "Sprint 20 (REQ-405): set > 0 to use exponential decay. 0 = legacy 1/(1+age_days). 90 = recommended starting value.",
-            "recency_half_life_days": 0
+            "_confidence_weight_comment": "Sprint 13 (REQ-295). 0 disables the axis entirely. 0.15 keeps a low-confidence guess from outranking a corroborated fact at equal similarity.",
+            "confidence_weight": 0.15,
+            "_recency_half_life_days_comment": "Sprint 20 (REQ-405): set > 0 to use exponential decay exp(-age/half_life). 0 falls back to legacy 1/(1+age_days), which collapses to ~0.01 within 30 days and effectively becomes a binary 'seen today' switch. 180 matches a two-year retention horizon.",
+            "recency_half_life_days": 180
           },
           "seed": {
             "_comment": "Sprint 25 (REQ-511): seed-only config. worker_providers lists extractor.llm.providers keys to use for parallel seeding; workers are assigned round-robin. Has NO effect on the live bot extractor.",
@@ -366,9 +383,10 @@
         },
         "temporal": {
           "_comment": "Sprint 20 (REQ-412): temporal hedging in trigger.j2. Default off. Enable after re-seeding with accurate timestamps (Sprint 20.5).",
+          "_thresholds_comment": "Facts older than recent_threshold_days get the '(A while back)' prefix; older than old_threshold_days get '(From some time ago - things may have changed)'. old_threshold_days=0 disables the strong hedge entirely, so a long-retention store never asserts a stale fact as current. Temporal hedging takes precedence over confidence hedging.",
           "hedge_enabled": false,
-          "recent_threshold_days": 7,
-          "old_threshold_days": 90
+          "recent_threshold_days": 180,
+          "old_threshold_days": 0
         },
         "proactive": {
           "_comment": "Sprint 21 (REQ-435): proactive memory injection. Default off. Requires calibrated store (S18+S19). drives_participation: when true a strong match on auto_participation turns causes the bot to respond.",
@@ -411,7 +429,8 @@
   "retention": {
     "enabled": false,
     "interval_hours": 24.0,
-    "max_age_days": 180,
+    "_max_age_days_comment": "Hard age cutoff in days. 0/720/730 are all 'off' in practice; pick the horizon your recall policy actually wants. 730 = 24 months. Pair with temporal.old_threshold_days=0 so nothing is ever framed as certainly-current once it is old, and consider a per_user_fact_cap if the store grows without bound.",
+    "max_age_days": 730,
     "expire_below_importance": 0,
     "batch_size": 500
   },

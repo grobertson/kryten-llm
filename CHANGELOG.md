@@ -7,6 +7,104 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`config.example.json` shipped fact categories that do not exist.** The
+  `category_routing` example used `skill` and `history` in `order`, `labels` and
+  `priority`, but the extractor only ever emits `FACT_CATEGORIES` (`preference`,
+  `habit`, `past`, `life_context`, `self_description`, `misc`). Deployments that
+  copied the example silently lost their `labels` for `past` / `life_context` /
+  `misc` (they render Title-Cased instead) and gave `preference` a
+  `per_category_top_k` bump while the three highest-volume real categories fell
+  back to `default`. The example now uses the real six categories throughout, and
+  a `_categories_comment` records the constraint.
+
+### Changed
+
+- **Fact-retrieval defaults recalibrated** (`extractor`, `temporal`, `retention`).
+  The shipped defaults left the importance and recency axes of
+  `_rank_with_boost` effectively inert, so recall was ~95% pure cosine:
+  - `scoring.importance_cap` `10000` -> `25`. The axis is normalised as
+    `log(1+importance)/log(1+importance_cap)`; at `10000` the highest
+    importance ever observed (25) contributed only 0.18 against a cosine range
+    of ~0.3-0.9.
+  - `retrieval_boost.recency_half_life_days` `0` -> `180`. `0` selects the
+    legacy `1/(1+age_days)` curve, which decays to ~0.01 within 30 days and
+    behaves as a binary "seen today" switch. 180 spans a two-year horizon.
+  - `retrieval_boost.confidence_weight` `0.0` -> `0.15`, activating the Sprint 13
+    confidence axis (previously disabled, so confidence could not influence
+    ranking at all).
+  - `temporal.recent_threshold_days` `7` -> `180` so a long-retention store fades
+    the "(A while back)" marker as facts age instead of asserting a strong
+    "things may have changed" hedge on everything. See the `trigger.j2` note
+    below: the strong hedge is suppressed by setting `old_threshold_days` above
+    the retention horizon, **not** to `0`.
+  - `retention.max_age_days` `180` -> `730` (24 months).
+
+  Net effect: a two-year-old corroborated fact at similarity 0.80 now outranks a
+  fresh low-similarity fact (1.196 vs 0.896), which the previous defaults did
+  not achieve.
+
+- `category_routing.per_category_top_k` example values now reflect real
+  category frequency (4/3/3/3/2/2, default 3 = 17 facts per turn). A
+  `_top_k_note` records that while `category_routing` is enabled the effective
+  per-turn count is `sum(per_category_top_k)` and `retrieval.top_k` is not
+  applied on that path.
+
+### Fixed
+
+- **System prompt rendered every rule twice, and forced one formatting policy on
+  all bots.** `build_system_prompt()` hardcoded five rules in Python *and*
+  `system.j2` hardcoded six more, so a default deployment rendered 11 rule lines
+  containing four exact duplicates ("Stay in character", "Be natural and
+  conversational", "Do not use markdown formatting", "Do not start responses with
+  your character name"). Because "Do not use markdown formatting" was
+  unconditional, a bot whose own persona said "always in markdown" was told to do
+  and not do the same thing in the same prompt. `PersonalityConfig.rules` is now
+  the single source of truth, the duplicated template block is gone, and each bot
+  declares its own formatting policy.
+- **The proactive-memory instruction never rendered.** `build_user_prompt()`
+  supplied `proactive_memory_active`, but `build_system_prompt()` built a separate
+  context dict without it, so the `{% if proactive_memory_active %}` block in
+  `system.j2` was permanently false and Sprint 21's "weave the recalled detail in"
+  guidance was dead code. `build_system_prompt()` now accepts the flag and
+  `service.py` passes it on the message path.
+- **Chat history emitted a literal `\n`.** `trigger.j2` used `{{ msg.message }}\n`
+  inside a Jinja template, which writes a literal backslash-n two-character
+  sequence into the prompt rather than a newline, so the chat history was run
+  together on one line.
+- **`temporal.old_threshold_days: 0` is not a "disable" sentinel.** `trigger.j2`
+  selects the hedge branch with `recency_days >= temporal_old_threshold`, so `0`
+  made the "things may have changed" hedge fire for *every* memory and made the
+  `recent_threshold_days` branch unreachable. Suppress the strong hedge by
+  setting it above the retention horizon instead.
+
+### Added
+
+- `PersonalityConfig.rules` — per-bot hard constraints (formatting policy, banned
+  phrases, persona relationships) rendered as an explicit "Rules you must always
+  follow" block. A `rules` key in config was previously silently discarded
+  because the model had no such field.
+- `PersonalityConfig.max_message_chars` — soft response-length target rendered
+  into the prompt from config, replacing the hardcoded "under 240 characters"
+  line that contradicted both bots' own `formatting.max_message_length`.
+
+### Changed
+
+- `system.j2` restructured into identity → character → voice → rules →
+  situational guidance. The recalled-memory block is labelled "Saved notes about
+  this person" and the model is told explicitly not to announce or acknowledge
+  them, so it stops narrating its own memory.
+- `trigger.j2` memory block reworded to a plain "Saved notes about this person:"
+  heading, with a "these may be out of date" qualifier for aged facts.
+
+- **Next-media context skips short filler.** The "next feature" hint now scans the
+  playlist forward past short items (promos/bumpers/ads below
+  `media_change.min_duration_minutes`) to the next real movie/show, instead of giving
+  up at the first short item after the current one. `next_video` is also re-derived from
+  KV on every media change (previously cleared and only ever set at startup), so the hint
+  survives promos inserted between features.
+
 ## [0.11.1] - 2026-08-28
 
 ### Added

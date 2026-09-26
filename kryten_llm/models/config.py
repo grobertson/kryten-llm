@@ -29,6 +29,33 @@ class PersonalityConfig(BaseModel):
         default=["cynthia", "rothrock", "cynthiarothbot"],
         description="Alternative names that trigger mentions",
     )
+    rules: list[str] = Field(
+        default_factory=lambda: [
+            "Stay in character at all times.",
+            "Be natural and conversational.",
+            "Be as terse as possible while still conveying your message.",
+            "Never use HTML tags or markdown formatting.",
+            "Do not start responses with your character name.",
+            "Be witty and humorous, but never mean-spirited or insulting.",
+        ],
+        description=(
+            "Hard behavioural and formatting constraints rendered into the system "
+            "prompt. Kept separate from character_description so prohibitions are "
+            "strong instruction anchors rather than clauses buried in prose, and so "
+            "each bot can declare its own formatting policy (plain text vs markdown). "
+            "The response-length limit is NOT set here - it is rendered automatically "
+            "from max_message_chars so it cannot drift or be duplicated."
+        ),
+    )
+    max_message_chars: int = Field(
+        default=240,
+        ge=32,
+        le=4000,
+        description=(
+            "Soft response-length target announced in the system prompt. The hard "
+            "truncation limit lives in formatting.max_message_length."
+        ),
+    )
 
 
 class LLMProvider(BaseModel):
@@ -50,7 +77,9 @@ class LLMProvider(BaseModel):
         default=3, description="Maximum retry attempts per provider", ge=0, le=10
     )
     priority: int = Field(
-        default=99, description="Provider priority (lower number = higher priority)", ge=1
+        default=99,
+        description="Provider priority (lower number = higher priority)",
+        ge=1,
     )
     custom_headers: dict[str, str] | None = Field(
         default=None, description="Custom HTTP headers for provider"
@@ -232,10 +261,16 @@ class ValidationConfig(BaseModel):
     )
     check_repetition: bool = Field(default=True, description="Check for repetitive responses")
     repetition_history_size: int = Field(
-        default=10, ge=1, le=50, description="Number of responses to track for repetition"
+        default=10,
+        ge=1,
+        le=50,
+        description="Number of responses to track for repetition",
     )
     repetition_threshold: float = Field(
-        default=0.9, ge=0.0, le=1.0, description="Similarity threshold for repetition (0.0-1.0)"
+        default=0.9,
+        ge=0.0,
+        le=1.0,
+        description="Similarity threshold for repetition (0.0-1.0)",
     )
     check_relevance: bool = Field(default=False, description="Check response relevance to input")
     relevance_threshold: float = Field(
@@ -278,15 +313,19 @@ class SpamDetectionConfig(BaseModel):
 
     # Identical message detection - supports both formats
     identical_message_window: MessageWindow | None = Field(
-        default=None, description="Window for identical message detection (structured format)"
+        default=None,
+        description="Window for identical message detection (structured format)",
     )
     identical_message_threshold: int = Field(
-        default=3, ge=1, description="Max identical messages before spam (simple format)"
+        default=3,
+        ge=1,
+        description="Max identical messages before spam (simple format)",
     )
 
     # Mention spam detection - supports both formats
     mention_spam_window: MessageWindow | int = Field(
-        default=30, description="Window for mention spam - int (seconds) or MessageWindow"
+        default=30,
+        description="Window for mention spam - int (seconds) or MessageWindow",
     )
     mention_spam_threshold: int = Field(
         default=3, ge=1, description="Max mentions in window before spam"
@@ -307,7 +346,9 @@ class SpamDetectionConfig(BaseModel):
 
     # Reset and exemptions
     clean_period: int = Field(
-        default=600, ge=60, description="Clean period to reset offense counts in seconds"
+        default=600,
+        ge=60,
+        description="Clean period to reset offense counts in seconds",
     )
     admin_exempt_ranks: list[int] = Field(
         default=[3, 4, 5], description="User ranks exempt from spam detection"
@@ -418,7 +459,10 @@ class ServiceMetadata(BaseModel):
     )
 
     graceful_shutdown_timeout_seconds: int = Field(
-        default=30, ge=5, le=120, description="Maximum time to wait for graceful shutdown"
+        default=30,
+        ge=5,
+        le=120,
+        description="Maximum time to wait for graceful shutdown",
     )
 
 
@@ -437,7 +481,10 @@ class RetryStrategy(BaseModel):
         default=1.0, ge=0.1, le=10.0, description="Initial retry delay in seconds"
     )
     multiplier: float = Field(
-        default=2.0, ge=1.0, le=5.0, description="Delay multiplier for exponential backoff"
+        default=2.0,
+        ge=1.0,
+        le=5.0,
+        description="Delay multiplier for exponential backoff",
     )
     max_delay: float = Field(
         default=30.0, ge=1.0, le=120.0, description="Maximum retry delay in seconds"
@@ -474,7 +521,8 @@ class ExtractorLLMConfig(BaseModel):
         default_factory=list, description="Extractor provider priority order"
     )
     retry_strategy: RetryStrategy = Field(
-        default_factory=RetryStrategy, description="Retry/backoff strategy for extractor calls"
+        default_factory=RetryStrategy,
+        description="Retry/backoff strategy for extractor calls",
     )
     round_robin: bool = Field(
         default=False,
@@ -498,7 +546,10 @@ class AttributionConfig(BaseModel):
         default=8, ge=1, le=100, description="Messages of context for attribution"
     )
     min_confidence: float = Field(
-        default=0.6, ge=0.0, le=1.0, description="Drop facts below this attribution confidence"
+        default=0.6,
+        ge=0.0,
+        le=1.0,
+        description="Drop facts below this attribution confidence",
     )
 
 
@@ -532,7 +583,10 @@ class CadenceConfig(BaseModel):
     """Per-user extraction batching cadence (REQ-015, REQ-021)."""
 
     batch_max_size: int = Field(
-        default=6, ge=1, le=100, description="Flush batch when this many messages buffered"
+        default=6,
+        ge=1,
+        le=100,
+        description="Flush batch when this many messages buffered",
     )
     batch_idle_seconds: float = Field(
         default=20.0, ge=0.0, description="Flush batch after this idle gap"
@@ -541,7 +595,10 @@ class CadenceConfig(BaseModel):
         default=5, ge=1, le=50, description="Cap on facts extracted per batch"
     )
     max_inflight_batches_per_user: int = Field(
-        default=2, ge=1, le=20, description="Bound concurrent extraction batches per user (CON-004)"
+        default=2,
+        ge=1,
+        le=20,
+        description="Bound concurrent extraction batches per user (CON-004)",
     )
 
 
@@ -584,10 +641,12 @@ class ExtractorConfig(BaseModel):
 
     type: str = Field(default="heuristic", description="heuristic | llm")
     heuristic_pregate: bool = Field(
-        default=True, description="Run the cheap safety+candidate gate before the LLM (REQ-020)"
+        default=True,
+        description="Run the cheap safety+candidate gate before the LLM (REQ-020)",
     )
     llm: ExtractorLLMConfig | None = Field(
-        default=None, description="Dedicated extractor LLM connection (required when type==llm)"
+        default=None,
+        description="Dedicated extractor LLM connection (required when type==llm)",
     )
     structured_output: StructuredOutputConfig = Field(default_factory=StructuredOutputConfig)
     attribution: AttributionConfig = Field(default_factory=AttributionConfig)
@@ -641,13 +700,19 @@ class AutoParticipationConfig(BaseModel):
 
         novelty: float = Field(default=0.5, ge=0.0, le=1.0, description="Weight for novelty signal")
         topical: float = Field(
-            default=0.3, ge=0.0, le=1.0, description="Weight for topical-memory similarity"
+            default=0.3,
+            ge=0.0,
+            le=1.0,
+            description="Weight for topical-memory similarity",
         )
         mood: float = Field(
             default=0.1, ge=0.0, le=1.0, description="Weight for ambient-mood cosine"
         )
         importance: float = Field(
-            default=0.1, ge=0.0, le=1.0, description="Weight for max speaker-fact importance"
+            default=0.1,
+            ge=0.0,
+            le=1.0,
+            description="Weight for max speaker-fact importance",
         )
         max_bias: float = Field(
             default=1.0,
@@ -699,10 +764,16 @@ class MediaChangeConfig(BaseModel):
 
     enabled: bool = Field(default=False, description="Enable media change triggers")
     min_duration_minutes: int = Field(
-        default=10, ge=1, le=240, description="Minimum duration in minutes for triggering"
+        default=10,
+        ge=1,
+        le=240,
+        description="Minimum duration in minutes for triggering",
     )
     chat_context_depth: int = Field(
-        default=10, ge=1, le=50, description="Number of chat messages to include in context"
+        default=10,
+        ge=1,
+        le=50,
+        description="Number of chat messages to include in context",
     )
     transition_explanation: str = Field(
         default="The media has just changed.",
@@ -811,16 +882,28 @@ class SignalWeightsConfig(BaseModel):
     """
 
     fragment_count: float = Field(
-        default=0.4, ge=0.0, le=1.0, description="Weight for normalised memory fragment count"
+        default=0.4,
+        ge=0.0,
+        le=1.0,
+        description="Weight for normalised memory fragment count",
     )
     budget_fraction: float = Field(
-        default=0.2, ge=0.0, le=1.0, description="Weight for context budget fraction used"
+        default=0.2,
+        ge=0.0,
+        le=1.0,
+        description="Weight for context budget fraction used",
     )
     avg_confidence: float = Field(
-        default=0.2, ge=0.0, le=1.0, description="Weight for average fact confidence proxy"
+        default=0.2,
+        ge=0.0,
+        le=1.0,
+        description="Weight for average fact confidence proxy",
     )
     trigger_priority: float = Field(
-        default=0.2, ge=0.0, le=1.0, description="Weight for normalised trigger priority"
+        default=0.2,
+        ge=0.0,
+        le=1.0,
+        description="Weight for normalised trigger priority",
     )
     fragment_count_max: int = Field(
         default=8, ge=1, description="Fragment count cap for normalisation"
@@ -870,7 +953,9 @@ class RetentionConfig(BaseModel):
     enabled: bool = Field(default=False, description="Enable retention sweeper (default off)")
     interval_hours: float = Field(default=24.0, ge=0.1, description="Sweep interval in hours")
     max_age_days: int = Field(
-        default=180, ge=1, description="Maximum fact age in days before expiry eligibility"
+        default=180,
+        ge=1,
+        description="Maximum fact age in days before expiry eligibility",
     )
     expire_below_importance: int = Field(
         default=0,
@@ -912,7 +997,8 @@ class SelfServiceConfig(BaseModel):
     """
 
     enabled: bool = Field(
-        default=False, description="Enable self-service forget/inspect phrases (default off)"
+        default=False,
+        description="Enable self-service forget/inspect phrases (default off)",
     )
     phrase: str = Field(
         default="forget me",
@@ -952,14 +1038,16 @@ class LLMConfig(KrytenConfig):
         default_factory=list, description="Default provider priority order (Phase 3)"
     )
     retry_strategy: RetryStrategy = Field(
-        default_factory=RetryStrategy, description="Retry strategy for provider failures (Phase 3)"
+        default_factory=RetryStrategy,
+        description="Retry strategy for provider failures (Phase 3)",
     )
     auto_participation: AutoParticipationConfig = Field(
         default_factory=AutoParticipationConfig,
         description="Semi-random participation configuration",
     )
     media_change: MediaChangeConfig = Field(
-        default_factory=MediaChangeConfig, description="Media change trigger configuration"
+        default_factory=MediaChangeConfig,
+        description="Media change trigger configuration",
     )
     triggers: list[Trigger] = Field(default_factory=list, description="Trigger word configurations")
     rate_limits: RateLimits = Field(
@@ -975,16 +1063,20 @@ class LLMConfig(KrytenConfig):
         default_factory=ContextConfig, description="Context management settings"
     )
     formatting: FormattingConfig = Field(
-        default_factory=FormattingConfig, description="Response formatting settings (Phase 4)"
+        default_factory=FormattingConfig,
+        description="Response formatting settings (Phase 4)",
     )
     validation: ValidationConfig = Field(
-        default_factory=ValidationConfig, description="Response validation settings (Phase 4)"
+        default_factory=ValidationConfig,
+        description="Response validation settings (Phase 4)",
     )
     spam_detection: SpamDetectionConfig = Field(
-        default_factory=SpamDetectionConfig, description="Spam detection settings (Phase 4)"
+        default_factory=SpamDetectionConfig,
+        description="Spam detection settings (Phase 4)",
     )
     error_handling: ErrorHandlingConfig = Field(
-        default_factory=ErrorHandlingConfig, description="Error handling settings (Phase 4)"
+        default_factory=ErrorHandlingConfig,
+        description="Error handling settings (Phase 4)",
     )
     service_metadata: ServiceMetadata = Field(
         default_factory=ServiceMetadata,

@@ -57,8 +57,8 @@ class LLMService:
             heartbeat_interval=sm.heartbeat_interval_seconds,
             enable_discovery=sm.enable_service_discovery,
             enable_lifecycle=True,
-            health_port=self.config.metrics.port if self.config.metrics.enabled else None,
-            metrics_port=self.config.metrics.port if self.config.metrics.enabled else None,
+            health_port=(self.config.metrics.port if self.config.metrics.enabled else None),
+            metrics_port=(self.config.metrics.port if self.config.metrics.enabled else None),
         )
         kryten_config = KrytenConfig(
             nats=self.config.nats,
@@ -477,8 +477,8 @@ class LLMService:
             )
             return
 
-        # Build Prompt
-        system_prompt = self.prompt_builder.build_system_prompt()
+        # Build Prompt. Media-change turns never surface proactive memory.
+        system_prompt = self.prompt_builder.build_system_prompt(proactive_memory_active=False)
         # TriggerResult.context contains the template data dict
         user_prompt = self.prompt_builder.build_media_change_prompt(
             trigger_result.context, trigger_result.history
@@ -732,9 +732,17 @@ class LLMService:
                 signals = None
 
             # Sprint 15: compute routing signal and select provider tier (REQ-310–329).
-            from kryten_llm.components.memory.routing import ContextSignal, compute_signal
+            from kryten_llm.components.memory.routing import (
+                ContextSignal,
+                compute_signal,
+            )
 
-            _memory_keys = {"user_memory", "topical_memory", "mood_context", "cross_user_memory"}
+            _memory_keys = {
+                "user_memory",
+                "topical_memory",
+                "mood_context",
+                "cross_user_memory",
+            }
             _fragment_count = sum(1 for k in _memory_keys if context.get(k))
             _total_mem_chars = sum(len(context.get(k, "") or "") for k in _memory_keys)
             _budget_fraction = min(
@@ -800,7 +808,12 @@ class LLMService:
                 )
 
             # 7. Build prompts (Phase 3)
-            system_prompt = self.prompt_builder.build_system_prompt()
+            # Sprint 21: tell the system prompt a fact was proactively recalled
+            # so it can be woven in. Was previously never passed, leaving the
+            # {% if proactive_memory_active %} block in system.j2 dead code.
+            system_prompt = self.prompt_builder.build_system_prompt(
+                proactive_memory_active=bool(context.get("proactive_memory_active", False)),
+            )
 
             # Use trigger_result.to_dict() or similar if available, otherwise manual dict
             trigger_dict = {

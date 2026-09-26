@@ -52,8 +52,15 @@ class PromptBuilder:
 
         logger.info(f"PromptBuilder initialized with templates from: {template_dir}")
 
-    def build_system_prompt(self) -> str:
+    def build_system_prompt(self, proactive_memory_active: bool = False) -> str:
         """Build system prompt from template.
+
+        Args:
+            proactive_memory_active: True when a proactively-recalled fact was
+                surfaced for this turn, so the template can tell the model to
+                weave it in. Previously this was never passed into the system
+                prompt context, which left the ``{% if proactive_memory_active %}``
+                block in system.j2 permanently false (dead code).
 
         Returns:
             System prompt text
@@ -71,18 +78,18 @@ class PromptBuilder:
                     "traits": self.personality.personality_traits,
                     "expertise": self.personality.expertise,
                     "style": self.personality.response_style,
-                    "rules": [
-                        "Keep responses under 240 characters",
-                        "Stay in character",
-                        "Be natural and conversational",
-                        "Do not use markdown formatting",
-                        f"Do not start responses with your character name ({self.personality.character_name})",
-                    ],
+                    # Per-bot hard constraints. These used to be hardcoded here
+                    # AND duplicated in system.j2, which rendered every one of
+                    # them twice and forced a single "no markdown" policy on all
+                    # bots regardless of their own persona.
+                    "rules": self.personality.rules,
+                    "max_chars": self.personality.max_message_chars,
                 },
                 "meta": {
                     "time": now.strftime("%I:%M %p"),
                     "date": now.strftime("%A, %B %d, %Y"),
                 },
+                "proactive_memory_active": proactive_memory_active,
             }
 
             prompt = template.render(**context)
@@ -98,13 +105,13 @@ class PromptBuilder:
         """Hardcoded fallback system prompt."""
         traits = ", ".join(self.personality.personality_traits)
         expertise = ", ".join(self.personality.expertise)
+        rules = "\n".join(f"- {r}" for r in self.personality.rules)
         return f"""You are {self.personality.character_name}, {self.personality.character_description}.
 Personality traits: {traits}
 Areas of expertise: {expertise}
 Response style: {self.personality.response_style}
 Important rules:
-- Keep responses under 240 characters
-- Stay in character"""
+{rules}"""
 
     def _format_time(self, seconds: float) -> str:
         """Format seconds into HHh, MMm, SSs string."""
@@ -189,8 +196,8 @@ Important rules:
                 },
                 "trigger": {
                     "context": trigger_context,
-                    "type": trigger_result.get("trigger_type") if trigger_result else None,
-                    "name": trigger_result.get("trigger_name") if trigger_result else None,
+                    "type": (trigger_result.get("trigger_type") if trigger_result else None),
+                    "name": (trigger_result.get("trigger_name") if trigger_result else None),
                 },
                 "meta": {
                     "time": datetime.now().strftime("%H:%M:%S"),
