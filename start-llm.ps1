@@ -9,11 +9,10 @@ function Test-VenvValid {
 	if (-not (Test-Path $Path)) { return $false }
 
 	$pythonExe = Join-Path $Path "Scripts\python.exe"
-	$pipExe = Join-Path $Path "Scripts\pip.exe"
 	$pyvenvCfg = Join-Path $Path "pyvenv.cfg"
 
 	if (-not (Test-Path $pyvenvCfg)) { return $false }
-	if (-not (Test-Path $pythonExe) -or -not (Test-Path $pipExe)) { return $false }
+	if (-not (Test-Path $pythonExe)) { return $false }
 
 	try {
 		& $pythonExe -c "import sys" *> $null
@@ -56,6 +55,9 @@ if (-not (Test-VenvValid -Path $venvPath)) {
 		throw "Failed to create a valid virtual environment at $venvPath"
 	}
 }
+
+# Ensure the pgvector store is reachable before memory background tasks start.
+& (Join-Path $PSScriptRoot "scripts\start-memory-db.ps1")
 
 # Start the service
 uv run kryten-llm --config config.json --log-level DEBUG

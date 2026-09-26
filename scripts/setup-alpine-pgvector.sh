@@ -77,9 +77,10 @@ echo "[7/7] Writing DSN file + enabling auto-start on distro boot ..."
 printf 'postgresql://%s:%s@localhost:%s/%s\n' "$ROLE" "$PW" "$PORT" "$DB" > "$DSN_FILE"
 chmod 600 "$DSN_FILE"
 
-# Auto-start Postgres whenever the distro launches; a running postmaster keeps
-# the WSL2 distro alive so localhost:$PORT stays reachable from Windows. The
-# start logic lives in its own script so /etc/wsl.conf needs no nested quoting.
+# Auto-start Postgres whenever the distro launches. The Windows bootstrap keeps
+# an attached WSL client alive so localhost:$PORT remains reachable after its
+# initial command exits. The start logic lives in its own script so
+# /etc/wsl.conf needs no nested quoting.
 # NOTE: /run is a tmpfs wiped on every distro restart, so the socket directory
 # must be recreated here on each boot before Postgres starts.
 cat > /usr/local/bin/start-kryten-pg.sh <<EOSTART

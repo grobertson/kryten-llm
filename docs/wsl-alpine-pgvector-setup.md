@@ -90,7 +90,7 @@ Install the extra once: `uv sync --extra memory --extra pgvector`. The
 `user_facts` table is auto-created on first run (schema:
 [../sql/002_user_facts.sql](../sql/002_user_facts.sql)).
 
-## Auto-start on boot
+## Starting the database
 
 WSL distros have no init; Postgres is started by `/etc/wsl.conf`'s `[boot]`
 command, which runs [/usr/local/bin/start-kryten-pg.sh](../scripts/start-kryten-pg.sh).
@@ -99,17 +99,18 @@ and starts Postgres via the **versioned** binary
 `/usr/libexec/postgresql17/pg_ctl` (the `/usr/bin/pg_ctl` wrapper isn't
 resolvable in the minimal boot environment).
 
-The `[boot]` command only fires when the distro is launched. To bring it up
-after a Windows reboot, either open the distro once, or add a **logon scheduled
-task** (run once, elevated):
+Some WSL versions terminate a distro when its last attached Windows client
+exits, even if PostgreSQL is still running inside it. Use the Windows bootstrap
+instead of invoking `start-kryten-pg.sh` directly. It creates one hidden,
+lock-guarded WSL client, waits until an authenticated connection works through
+Windows localhost forwarding, and fails after 30 seconds if the database is not
+reachable:
 
 ```powershell
-# Run in an ADMIN PowerShell
-$a = New-ScheduledTaskAction -Execute "wsl.exe" -Argument "-d kryten-pg -u root /usr/local/bin/start-kryten-pg.sh"
-$t = New-ScheduledTaskTrigger -AtLogOn
-$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-Register-ScheduledTask -TaskName "Kryten-PG-Autostart" -Action $a -Trigger $t -Settings $s -Force
+./scripts/start-memory-db.ps1
 ```
+
+`start-llm.ps1` runs this bootstrap automatically before starting the service.
 
 ## Everyday commands
 
@@ -118,8 +119,7 @@ Register-ScheduledTask -TaskName "Kryten-PG-Autostart" -Action $a -Trigger $t -S
 # a `memory seed` job, especially after a Windows reboot.
 ./scripts/start-memory-db.ps1
 
-# Start / status (start is idempotent)
-wsl -d kryten-pg -u root /usr/local/bin/start-kryten-pg.sh
+# Internal PostgreSQL status
 wsl -d kryten-pg -u root -- su postgres -c "/usr/libexec/postgresql17/pg_ctl -D /var/lib/postgresql/17/data status"
 
 # psql shell
