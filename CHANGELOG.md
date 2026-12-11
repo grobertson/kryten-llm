@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-11
+
+- Add opt-in public library search and price quotes; accept owner confirmation by bare code or bot-addressed confirm; retain profile/erasure fences and transactional receipts.
+
 - Add application-controlled TMDB verification with a dedicated media provider,
   bounded provider fallback, grounded title/TV selectors, full-credit filtering,
   season/episode retrieval, focused evidence and single-message factual replies.

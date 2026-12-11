@@ -15,6 +15,7 @@ from kryten_llm.models.phase3 import LLMRequest, LLMResponse
 @pytest.fixture
 def http_stub():
     """Provide queued HTTP JSON responses and capture the real manager payloads."""
+
     def stub(*responses):
         contexts = []
         for data in responses:
@@ -48,12 +49,19 @@ def responses_response():
     return {
         "status": "completed",
         "output": [
-            {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "native trace"}],
-             "summary": [{"type": "summary_text", "text": "brief summary"}]},
+            {
+                "type": "reasoning",
+                "content": [{"type": "reasoning_text", "text": "native trace"}],
+                "summary": [{"type": "summary_text", "text": "brief summary"}],
+            },
             {"type": "function_call", "arguments": "never public"},
-            {"type": "message", "role": "assistant", "content": [
-                {"type": "output_text", "text": "<think>tagged trace</think>Public answer"},
-            ]},
+            {
+                "type": "message",
+                "role": "assistant",
+                "content": [
+                    {"type": "output_text", "text": "<think>tagged trace</think>Public answer"},
+                ],
+            },
         ],
         "usage": {
             "total_tokens": 1030,
@@ -74,7 +82,9 @@ async def test_legacy_payload_has_no_reasoning_controls(llm_config, http_stub):
     call = session.post.call_args
     assert call.args == ("http://localhost:8000/chat/completions",)
     assert call.kwargs["json"] == {
-        "model": "test-model", "temperature": 0.8, "max_tokens": 256,
+        "model": "test-model",
+        "temperature": 0.8,
+        "max_tokens": 256,
         "messages": [{"role": "system", "content": "System"}, {"role": "user", "content": "User"}],
     }
 
@@ -99,8 +109,10 @@ async def test_effort_and_sampling_follow_provider_or_request(
         request.reasoning_effort = "high"
         request.max_tokens = 8192
         request.temperature = 0.5
-    data = responses_response() if api_mode == "responses" else chat_response(
-        "<think>tagged trace</think>Public answer", reasoning="native trace"
+    data = (
+        responses_response()
+        if api_mode == "responses"
+        else chat_response("<think>tagged trace</think>Public answer", reasoning="native trace")
     )
     session = http_stub(data)
     caplog.set_level("INFO", logger="kryten_llm.components.llm_manager")
@@ -138,21 +150,28 @@ async def test_effort_and_sampling_follow_provider_or_request(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("message", [
-    {"content": "<think>unfinished trace"},
-    {"content": "<think>completed trace</think>"},
-    {"content": None, "reasoning_content": "native trace"},
-    {"content": "", "reasoning": "native trace"},
-    {"content": "  "},
-])
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"content": "<think>unfinished trace"},
+        {"content": "<think>completed trace</think>"},
+        {"content": None, "reasoning_content": "native trace"},
+        {"content": "", "reasoning": "native trace"},
+        {"content": "  "},
+    ],
+)
 async def test_reasoning_only_falls_back_once_with_own_budget(
     llm_config, http_stub, message, caplog
 ):
     llm_config.llm_providers["test"].max_retries = 3
     llm_config.llm_providers["test"].reasoning_effort = "low"
     llm_config.llm_providers["fallback"] = LLMProvider(
-        name="fallback", type="openai_compatible", base_url="http://fallback/v1",
-        api_key="not-needed", model="fast-model", max_tokens=8192,
+        name="fallback",
+        type="openai_compatible",
+        base_url="http://fallback/v1",
+        api_key="not-needed",
+        model="fast-model",
+        max_tokens=8192,
     )
     llm_config.default_provider_priority = ["test", "fallback"]
     first = chat_response(**message)
@@ -210,7 +229,8 @@ async def test_structured_output_on_both_endpoints(llm_config, http_stub, api_mo
     response_format = {"type": format_type}
     if format_type == "json_schema":
         response_format["json_schema"] = {
-            "name": "assessment", "strict": True,
+            "name": "assessment",
+            "strict": True,
             "schema": {"type": "object", "properties": {}, "additionalProperties": False},
         }
     session = http_stub(responses_response() if api_mode == "responses" else chat_response())
@@ -225,7 +245,9 @@ async def test_structured_output_on_both_endpoints(llm_config, http_stub, api_mo
         assert "response_format" not in payload
     else:
         assert payload["response_format"] == response_format
-    assert request.response_format == response_format  # Conversion must not mutate a reused request.
+    assert (
+        request.response_format == response_format
+    )  # Conversion must not mutate a reused request.
 
 
 @pytest.mark.asyncio
@@ -235,22 +257,34 @@ async def test_native_reasoning_aliases_are_logged_and_deduplicated(llm_config, 
     with patch("aiohttp.ClientSession", return_value=session):
         result = await LLMManager(llm_config).generate_response(LLMRequest("System", "User"))
     assert result.content == "Public answer"
-    traces = [record.message for record in caplog.records if "Model reasoning trace" in record.message]
+    traces = [
+        record.message for record in caplog.records if "Model reasoning trace" in record.message
+    ]
     assert len(traces) == 1
     assert traces[0].endswith("\ntrace")
 
 
 def test_provider_accepts_long_generation_limits_and_validates_controls(llm_config):
     provider = llm_config.llm_providers["test"].model_dump()
-    configured = LLMProvider.model_validate({
-        **provider, "max_tokens": 32768, "timeout_seconds": 600,
-        "temperature": None, "reasoning_effort": "low", "api_mode": "responses",
-    })
+    configured = LLMProvider.model_validate(
+        {
+            **provider,
+            "max_tokens": 32768,
+            "timeout_seconds": 600,
+            "temperature": None,
+            "reasoning_effort": "low",
+            "api_mode": "responses",
+        }
+    )
     assert configured.max_tokens == 32768
     assert configured.timeout_seconds == 600
-    for invalid in ({"api_mode": "unknown"}, {"reasoning_effort": "tiny"},
-                    {"max_tokens": 0}, {"timeout_seconds": 0},
-                    {"token_limit_parameter": "max_new_tokens"}):
+    for invalid in (
+        {"api_mode": "unknown"},
+        {"reasoning_effort": "tiny"},
+        {"max_tokens": 0},
+        {"timeout_seconds": 0},
+        {"token_limit_parameter": "max_new_tokens"},
+    ):
         with pytest.raises(ValidationError):
             LLMProvider.model_validate({**provider, **invalid})
 
@@ -267,14 +301,28 @@ async def test_sampling_controls_and_outgoing_metadata(llm_config, http_stub, ap
     provider.frequency_penalty = 0.8
     provider.repeat_penalty = 1.1
     provider.seed = 123
-    request = LLMRequest("Private system", "Private user", top_p=0.8, top_k=0,
-                         presence_penalty=0.0, frequency_penalty=-0.5, seed=0)
+    request = LLMRequest(
+        "Private system",
+        "Private user",
+        top_p=0.8,
+        top_k=0,
+        presence_penalty=0.0,
+        frequency_penalty=-0.5,
+        seed=0,
+    )
     session = http_stub(responses_response() if api_mode == "responses" else chat_response())
     with patch("aiohttp.ClientSession", return_value=session):
         result = await LLMManager(llm_config).generate_response(request)
     payload = session.post.call_args.kwargs["json"]
-    expected = dict(top_p=0.8, top_k=0, min_p=0.1, presence_penalty=0.0,
-                    frequency_penalty=-0.5, repeat_penalty=1.1, seed=0)
+    expected = dict(
+        top_p=0.8,
+        top_k=0,
+        min_p=0.1,
+        presence_penalty=0.0,
+        frequency_penalty=-0.5,
+        repeat_penalty=1.1,
+        seed=0,
+    )
     for key, value in expected.items():
         assert payload[key] == value
         assert result.request_parameters[key] == value
@@ -290,8 +338,13 @@ async def test_sampling_fallback_resolves_successful_provider(llm_config, http_s
     llm_config.llm_providers["test"].top_p = 0.7
     llm_config.llm_providers["test"].repeat_penalty = 1.2
     llm_config.llm_providers["fallback"] = LLMProvider(
-        name="fallback", type="openai_compatible", base_url="http://fallback/v1",
-        api_key="not-needed", model="fast-model", top_p=0.9, top_k=30,
+        name="fallback",
+        type="openai_compatible",
+        base_url="http://fallback/v1",
+        api_key="not-needed",
+        model="fast-model",
+        top_p=0.9,
+        top_k=30,
     )
     llm_config.default_provider_priority = ["test", "fallback"]
     session = http_stub(chat_response("<think>unfinished"), chat_response())
@@ -306,10 +359,18 @@ async def test_sampling_fallback_resolves_successful_provider(llm_config, http_s
     assert "repeat_penalty" not in result.request_parameters
 
 
-@pytest.mark.parametrize("invalid", [
-    {"top_p": -0.1}, {"top_p": 1.1}, {"top_k": -1}, {"min_p": 1.1},
-    {"presence_penalty": 2.1}, {"frequency_penalty": -2.1}, {"repeat_penalty": 0},
-])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"top_p": -0.1},
+        {"top_p": 1.1},
+        {"top_k": -1},
+        {"min_p": 1.1},
+        {"presence_penalty": 2.1},
+        {"frequency_penalty": -2.1},
+        {"repeat_penalty": 0},
+    ],
+)
 def test_sampling_config_rejects_invalid_values(llm_config, invalid):
     with pytest.raises(ValidationError):
         LLMProvider.model_validate({**llm_config.llm_providers["test"].model_dump(), **invalid})
@@ -326,29 +387,48 @@ async def test_chat_service_leaves_sampling_to_selected_provider(llm_config, suc
     llm_config.self_service.enabled = False
     service.health_monitor = None
     service._live_facets = None
+    service._library_checkout = None
     service._facet_runtime = None
     service._context_pipeline = None
     service.start_time = 0
     service.command_handler = None
     service._handle_error = Mock(side_effect=AssertionError("Unexpected chat processing error"))
     service.deduplication_manager = Mock()
-    for name in ("is_duplicate_chat_message", "should_ignore_historical_message",
-                 "should_ignore_old_message"):
+    for name in (
+        "is_duplicate_chat_message",
+        "should_ignore_historical_message",
+        "should_ignore_old_message",
+    ):
         getattr(service.deduplication_manager, name).return_value = False
     service.context_manager = Mock()
     service.context_manager.get_context.return_value = {}
-    service.listener = SimpleNamespace(filter_message=AsyncMock(return_value={
-        "username": "Viewer", "msg": "Hello", "time": 123, "meta": {"rank": 1},
-    }))
-    service.trigger_engine = SimpleNamespace(check_triggers=AsyncMock(return_value=SimpleNamespace(
-        trigger_type="mention", trigger_name="test", context="", priority=5,
-        cleaned_message="Hello", preferred_provider="reasoning",
-    )))
+    service.listener = SimpleNamespace(
+        filter_message=AsyncMock(
+            return_value={
+                "username": "Viewer",
+                "msg": "Hello",
+                "time": 123,
+                "meta": {"rank": 1},
+            }
+        )
+    )
+    service.trigger_engine = SimpleNamespace(
+        check_triggers=AsyncMock(
+            return_value=SimpleNamespace(
+                trigger_type="mention",
+                trigger_name="test",
+                context="",
+                priority=5,
+                cleaned_message="Hello",
+                preferred_provider="reasoning",
+            )
+        )
+    )
     service.spam_detector = Mock()
     service.spam_detector.check_spam.return_value = SimpleNamespace(is_spam=False)
-    service.rate_limiter = SimpleNamespace(check_rate_limit=AsyncMock(
-        return_value=SimpleNamespace(allowed=True)
-    ))
+    service.rate_limiter = SimpleNamespace(
+        check_rate_limit=AsyncMock(return_value=SimpleNamespace(allowed=True))
+    )
     service.prompt_builder = Mock()
     service.prompt_builder.build_system_prompt.return_value = "System"
     service.prompt_builder.build_user_prompt.return_value = "User"
@@ -360,14 +440,22 @@ async def test_chat_service_leaves_sampling_to_selected_provider(llm_config, suc
             valid=False, reason="End test after context recording", severity="INFO"
         )
         service.llm_manager.generate_response.return_value = LLMResponse(
-            content="Reply", provider_used="test", model_used="test-model",
+            content="Reply",
+            provider_used="test",
+            model_used="test-model",
             request_parameters={"temperature": 0.3, "max_tokens": 1024, "top_p": 0.9},
         )
     service.response_logger = SimpleNamespace(log_response=AsyncMock())
-    await service._handle_chat_message(SimpleNamespace(
-        username="Viewer", message="Hello", timestamp=datetime.now(timezone.utc),
-        rank=1, channel="testroom", domain="cytu.be",
-    ))
+    await service._handle_chat_message(
+        SimpleNamespace(
+            username="Viewer",
+            message="Hello",
+            timestamp=datetime.now(timezone.utc),
+            rank=1,
+            channel="testroom",
+            domain="cytu.be",
+        )
+    )
     service.llm_manager.generate_response.assert_awaited_once()
     request = service.llm_manager.generate_response.call_args.args[0]
     assert request.preferred_provider == "reasoning"

@@ -1,0 +1,127 @@
+import json
+import time
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from kryten import ChatMessageEvent
+
+from kryten_llm.components.library_checkout import LibraryCheckout, receipt
+from kryten_llm.models.config import LibraryCheckoutConfig
+from kryten_llm.models.phase3 import LLMResponse
+
+
+def event(message, user="Alice", **updates):
+    return ChatMessageEvent(
+        username=user,
+        message=message,
+        timestamp=datetime.now(timezone.utc),
+        rank=1,
+        channel="Channel-Z",
+        domain="cytu.be",
+        correlation_id="source-1",
+        **updates,
+    )
+
+
+@pytest.fixture
+def workflow(monkeypatch):
+    async def bind(*args):
+        return AsyncMock(return_value=True)
+
+    monkeypatch.setattr("kryten_llm.components.library_checkout.bind_media_fence", bind)
+    service = SimpleNamespace(
+        config=SimpleNamespace(
+            personality=SimpleNamespace(character_name="FaxHeadroom"),
+            testing=SimpleNamespace(dry_run=False),
+            formatting=SimpleNamespace(max_message_length=224),
+        ),
+        start_time=time.time() - 10,
+        _live_facets=SimpleNamespace(state=SimpleNamespace(fetchval=AsyncMock(return_value=6))),
+        client=SimpleNamespace(send_chat=AsyncMock()),
+        llm_manager=SimpleNamespace(generate_response=AsyncMock()),
+    )
+    observation = SimpleNamespace(admission="admitted", bot_id="pilot")
+    client = SimpleNamespace(call=AsyncMock())
+    return (
+        LibraryCheckout(LibraryCheckoutConfig(enabled=True), client=client),
+        service,
+        observation,
+        client,
+    )
+
+
+@pytest.mark.parametrize("message", [" A7K2 ", "FaxHeadroom confirm a7k2"])
+async def test_both_confirmation_forms_are_deterministic(workflow, message):
+    flow, service, observation, client = workflow
+    client.call.side_effect = [
+        {"status": "quoted", "code": "A7K2", "title": "The Film", "cost_z": 100},
+        {"status": "queued", "code": "A7K2", "title": "The Film", "cost_z": 100, "uid": 42},
+    ]
+    assert await flow.handle(service, event(message), observation)
+    assert [c.args[1] for c in client.call.call_args_list] == [
+        "get_queue_request_status",
+        "confirm_queue_quote",
+    ]
+    assert client.call.call_args.args[0].username == "Alice"
+    service.llm_manager.generate_response.assert_not_called()
+    assert service.client.send_chat.call_args.args[1] == 'Queued "The Film" for 100 Z.'
+
+
+async def test_wrong_actor_bare_code_does_not_confirm(workflow):
+    flow, service, observation, client = workflow
+    client.call.return_value = {"status": "not_found"}
+    assert not await flow.handle(service, event("A7K2", "Bob"), observation)
+    assert [c.args[1] for c in client.call.call_args_list] == ["get_queue_request_status"]
+    service.client.send_chat.assert_not_called()
+
+
+@pytest.mark.parametrize("message", ["I saw A7K2 in chat", "A7K2 please", '"A7K2"', "THAT"])
+async def test_embedded_codes_and_ordinary_words_do_not_enter_checkout(workflow, message):
+    flow, service, observation, client = workflow
+    assert not await flow.handle(service, event(message), observation)
+    client.call.assert_not_called()
+
+
+async def test_quote_is_grounded_in_returned_library_item(workflow):
+    flow, service, observation, client = workflow
+    service.llm_manager.generate_response.return_value = LLMResponse(
+        json.dumps({"intent": "queue", "query": "The Film", "choice": None}), "test", "test"
+    )
+    client.call.side_effect = [
+        {
+            "status": "ok",
+            "items": [{"item_token": "film1", "title": "The Film (1982)", "duration_sec": 600}],
+        },
+        {"status": "quoted", "code": "A7K2", "title": "The Film (1982)", "cost_z": 100},
+    ]
+    assert await flow.handle(service, event("FaxHeadroom queue The Film"), observation)
+    assert client.call.call_args.args[1:] == ("quote_queue_item", {"item_token": "film1"})
+    assert "100 Z" in service.client.send_chat.call_args.args[1]
+    assert "A7K2" in service.client.send_chat.call_args.args[1]
+
+
+async def test_hallucinated_title_never_reaches_tools(workflow):
+    flow, service, observation, client = workflow
+    service.llm_manager.generate_response.return_value = LLMResponse(
+        json.dumps({"intent": "queue", "query": "Invented Title", "choice": None}), "test", "test"
+    )
+    assert await flow.handle(service, event("FaxHeadroom queue The Film"), observation)
+    client.call.assert_not_called()
+
+
+@pytest.mark.parametrize("admission", ["blocked", "unregistered", None])
+async def test_non_admitted_actor_cannot_authorize(workflow, admission):
+    flow, service, observation, client = workflow
+    observation.admission = admission
+    assert not await flow.handle(service, event("A7K2"), observation)
+    client.call.assert_not_called()
+
+
+def test_transactional_replies_fit_public_message_limit():
+    quote = {"status": "quoted", "title": "A" * 120, "code": "A7K2", "cost_z": 100000}
+    assert len(receipt(quote, "FaxHeadroom")) <= 224
+    assert "balance" not in receipt(quote, "FaxHeadroom").casefold()
+    quote["status"] = "review_required"
+    assert "queued" not in receipt(quote, "FaxHeadroom").casefold()

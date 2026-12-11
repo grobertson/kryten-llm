@@ -53,6 +53,11 @@ class LLMService:
         self.config = config
         self._facet_runtime = facet_runtime
         self._live_facets: LiveFacets | None = None
+        self._library_checkout = None
+        if config.library_checkout.enabled:
+            from kryten_llm.components.library_checkout import LibraryCheckout
+
+            self._library_checkout = LibraryCheckout(config.library_checkout)
 
         # Use KrytenClient from kryten-py with KrytenConfig object instead of dictionary
         # Extract only the fields that KrytenConfig needs from LLMConfig
@@ -66,12 +71,8 @@ class LLMService:
             heartbeat_interval=sm.heartbeat_interval_seconds,
             enable_discovery=sm.enable_service_discovery,
             enable_lifecycle=True,
-            health_port=(
-                self.config.metrics.port if self.config.metrics.enabled else None
-            ),
-            metrics_port=(
-                self.config.metrics.port if self.config.metrics.enabled else None
-            ),
+            health_port=(self.config.metrics.port if self.config.metrics.enabled else None),
+            metrics_port=(self.config.metrics.port if self.config.metrics.enabled else None),
         )
         kryten_config = KrytenConfig(
             nats=self.config.nats,
@@ -118,21 +119,15 @@ class LLMService:
         self.spam_detector = SpamDetector(config.spam_detection)
 
         # Phase 5 components
-        self.health_monitor: ServiceHealthMonitor | None = (
-            None  # Initialized after NATS connection
-        )
+        self.health_monitor: ServiceHealthMonitor | None = None  # Initialized after NATS connection
 
         # Command handler for request/reply (initialized after NATS connection)
         self.command_handler: CommandHandler | None = None
 
         # Runtime callback used by system.reload command
-        self._config_reload_callback: Callable[[], Awaitable[dict[str, Any]]] | None = (
-            None
-        )
+        self._config_reload_callback: Callable[[], Awaitable[dict[str, Any]]] | None = None
         self._config_source_callback: Callable[[], dict[str, Any]] | None = None
-        self._config_save_callback: (
-            Callable[[Any, str], Awaitable[dict[str, Any]]] | None
-        ) = None
+        self._config_save_callback: Callable[[Any, str], Awaitable[dict[str, Any]]] | None = None
 
         # Metrics HTTP server (initialized after NATS connection)
         self.metrics_server: "MetricsServer | None" = None
@@ -216,10 +211,7 @@ class LLMService:
                 from kryten_llm.components.live_facets import LiveFacets
 
                 self._live_facets = await LiveFacets.open(self.config, self.client)
-                if (
-                    self._live_facets.conversations is not None
-                    and self.command_handler is not None
-                ):
+                if self._live_facets.conversations is not None and self.command_handler is not None:
                     self.command_handler.context_guard = (
                         self._live_facets.conversations.evidence_allowed
                     )
@@ -228,13 +220,11 @@ class LLMService:
                     )
                     sessions = self._live_facets.conversations
                     route = self._live_facets.route
-                    self.command_handler.forget_conversations = (
-                        lambda: sessions.store.forget_room(route.bot_id, route.room_id)
+                    self.command_handler.forget_conversations = lambda: sessions.store.forget_room(
+                        route.bot_id, route.room_id
                     )
             except Exception as exc:
-                logger.warning(
-                    "Live facets unavailable at startup (%s)", type(exc).__name__
-                )
+                logger.warning("Live facets unavailable at startup (%s)", type(exc).__name__)
         if self._facet_runtime is not None:
             self._facet_runtime.start()
 
@@ -251,9 +241,7 @@ class LLMService:
             )
 
         # Subscribe to robot startup - re-announce when robot starts
-        await self.client.subscribe(
-            "kryten.lifecycle.robot.startup", self._handle_robot_startup
-        )
+        await self.client.subscribe("kryten.lifecycle.robot.startup", self._handle_robot_startup)
         logger.info("Subscribed to kryten.lifecycle.robot.startup")
 
         # Subscribe to robot connection events for deduplication
@@ -527,19 +515,14 @@ class LLMService:
         logger.info(f"Media change triggered: {trigger_result.context}")
 
         # Ensure context and history are valid for prompt builder
-        if (
-            not isinstance(trigger_result.context, dict)
-            or trigger_result.history is None
-        ):
+        if not isinstance(trigger_result.context, dict) or trigger_result.history is None:
             logger.warning(
                 "Invalid trigger result for media change: context must be dict and history not None"
             )
             return
 
         # Build Prompt. Media-change turns never surface proactive memory.
-        system_prompt = self.prompt_builder.build_system_prompt(
-            proactive_memory_active=False
-        )
+        system_prompt = self.prompt_builder.build_system_prompt(proactive_memory_active=False)
         # TriggerResult.context contains the template data dict
         user_prompt = self.prompt_builder.build_media_change_prompt(
             trigger_result.context, trigger_result.history
@@ -564,9 +547,7 @@ class LLMService:
             self.command_handler.log_context(
                 correlation_id=str(uuid.uuid4()),
                 username="system",
-                trigger_message=str(
-                    trigger_result.context.get("current_media_title") or ""
-                ),
+                trigger_message=str(trigger_result.context.get("current_media_title") or ""),
                 trigger_type="media_change",
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
@@ -598,9 +579,7 @@ class LLMService:
             response.content, user_prompt, context=trigger_result.context
         )
         if not validation_result.valid:
-            logger.warning(
-                f"Media trigger response invalid: {validation_result.reason}"
-            )
+            logger.warning(f"Media trigger response invalid: {validation_result.reason}")
             return
 
         # Format
@@ -695,6 +674,19 @@ class LLMService:
                     else facet_runtime.observe(event, correlation_id)
                 )
 
+            # Transaction confirmations must precede conversational dedup, mention
+            # filtering and cooldowns. Listener/admission/erasure/freshness still apply.
+            if self._library_checkout is not None and live is not None:
+                try:
+                    handled = await asyncio.wait_for(
+                        self._library_checkout.handle(self, event, observation), timeout=45
+                    )
+                except Exception:
+                    logger.exception("Library checkout workflow failed")
+                    return
+                if handled:
+                    return
+
             # Enhanced deduplication check using correlation ID and connection state
             if self.deduplication_manager.is_duplicate_chat_message(event):
                 logger.debug(f"Skipping duplicate chat message from {event.username}")
@@ -702,15 +694,11 @@ class LLMService:
 
             # 2. Add message to context (Phase 3)
             # ContextManager will exclude duplicates as fallback
-            is_new = self.context_manager.add_chat_message(
-                filtered["username"], filtered["msg"]
-            )
+            is_new = self.context_manager.add_chat_message(filtered["username"], filtered["msg"])
 
             # If it's a duplicate (fallback check), we stop here
             if not is_new:
-                logger.debug(
-                    f"Fallback duplicate detection triggered for {filtered['username']}"
-                )
+                logger.debug(f"Fallback duplicate detection triggered for {filtered['username']}")
                 return
 
             # REQ-Fix: Don't trigger on bot's own messages
@@ -731,8 +719,7 @@ class LLMService:
             if self.deduplication_manager.should_ignore_old_message(filtered["time"]):
                 msg_age = time.time() - filtered["time"]
                 logger.debug(
-                    f"Skipping old message from {filtered['username']} "
-                    f"(age: {msg_age:.1f}s)"
+                    f"Skipping old message from {filtered['username']} " f"(age: {msg_age:.1f}s)"
                 )
                 return
 
@@ -751,9 +738,7 @@ class LLMService:
             # Sprint 10: self-service forget / inspect phrases (Sortie 4 & 5).
             # Checked before trigger evaluation so a matching phrase doesn't also
             # produce an LLM response.
-            if self.config.self_service.enabled and await self._check_self_service(
-                filtered
-            ):
+            if self.config.self_service.enabled and await self._check_self_service(filtered):
                 return
 
             if (
@@ -861,9 +846,7 @@ class LLMService:
                     self.trigger_engine.set_memory_signals(signals)
                 # Sprint 22, Sortie 3 (REQ-471â€“474): forward proactive override signal.
                 # True only when a proactive fragment fired AND drives_participation=true.
-                proactive_override = bool(
-                    context.pop("_proactive_override_signal", False)
-                )
+                proactive_override = bool(context.pop("_proactive_override_signal", False))
                 self.trigger_engine.set_proactive_match_signal(proactive_override)
             else:
                 context = self.context_manager.get_context()
@@ -886,9 +869,7 @@ class LLMService:
             _budget_fraction = min(
                 _total_mem_chars / max(self.config.context.context_window_chars, 1), 1.0
             )
-            _avg_conf = (
-                float(getattr(signals, "max_importance", 0.5)) if signals else 0.5
-            )
+            _avg_conf = float(getattr(signals, "max_importance", 0.5)) if signals else 0.5
             _trigger_priority_norm = trigger_result.priority / 10.0
 
             _ctx_signal = ContextSignal(
@@ -915,9 +896,7 @@ class LLMService:
                     _routed_tier = "premium"
                 else:
                     _routed_tier = (
-                        "economy"
-                        if self.config.routing.tiers.get("economy")
-                        else "default"
+                        "economy" if self.config.routing.tiers.get("economy") else "default"
                     )
             else:
                 _provider_list = None
@@ -950,9 +929,7 @@ class LLMService:
                 )
 
             memory_notes = (
-                await live.recall(
-                    observation, trigger_result.cleaned_message or filtered["msg"]
-                )
+                await live.recall(observation, trigger_result.cleaned_message or filtered["msg"])
                 if live is not None and observation is not None
                 else ""
             )
@@ -975,9 +952,7 @@ class LLMService:
             # so it can be woven in. Was previously never passed, leaving the
             # {% if proactive_memory_active %} block in system.j2 dead code.
             system_prompt = self.prompt_builder.build_system_prompt(
-                proactive_memory_active=bool(
-                    context.get("proactive_memory_active", False)
-                ),
+                proactive_memory_active=bool(context.get("proactive_memory_active", False)),
                 persona_override=attempt.persona if attempt is not None else "",
             )
             if memory_notes:
@@ -1080,11 +1055,7 @@ class LLMService:
                     conversation = prepared
                     llm_request.messages = prepared.messages
                     conversation_evidence = prepared.evidence
-            generation = (
-                attempt.generation.model_dump(mode="json")
-                if attempt is not None
-                else None
-            )
+            generation = attempt.generation.model_dump(mode="json") if attempt is not None else None
             prompt_evidence: dict[str, Any] = {
                 "request": {
                     "temperature": llm_request.temperature,
@@ -1092,9 +1063,7 @@ class LLMService:
                     "reasoning_effort": llm_request.reasoning_effort,
                     "preferred_provider": llm_request.preferred_provider,
                     "provider_list": (
-                        list(llm_request.provider_list)
-                        if llm_request.provider_list
-                        else None
+                        list(llm_request.provider_list) if llm_request.provider_list else None
                     ),
                 },
                 "routing": {
@@ -1110,9 +1079,7 @@ class LLMService:
                     ),
                     "profile_persona_override": bool(attempt and attempt.persona),
                     "dynamic_guidance": bool(attempt and attempt.instructions),
-                    "dynamic_guidance_chars": (
-                        len(attempt.instructions) if attempt else 0
-                    ),
+                    "dynamic_guidance_chars": (len(attempt.instructions) if attempt else 0),
                     "media_grounding_rules": True,
                 },
                 "generation": generation,
@@ -1141,9 +1108,7 @@ class LLMService:
                     looks_like_media_query,
                 )
 
-                if looks_like_media_query(
-                    trigger_result.cleaned_message or filtered["msg"]
-                ):
+                if looks_like_media_query(trigger_result.cleaned_message or filtered["msg"]):
                     tool_fence = await bind_media_fence(
                         live,
                         observation,
@@ -1159,9 +1124,14 @@ class LLMService:
                     use_media_tools = True
             if use_media_tools:
                 llm_response_obj = await MediaToolRunner(
-                    self.config.media_tools.model_copy(update={
-                        "reply_char_limit": min(self.config.media_tools.reply_char_limit, self.config.formatting.max_message_length)
-                    })
+                    self.config.media_tools.model_copy(
+                        update={
+                            "reply_char_limit": min(
+                                self.config.media_tools.reply_char_limit,
+                                self.config.formatting.max_message_length,
+                            )
+                        }
+                    )
                 ).generate(
                     self.llm_manager,
                     llm_request,
@@ -1176,9 +1146,7 @@ class LLMService:
 
             if llm_response_obj:
                 if llm_response_obj.request_messages:
-                    prompt_evidence["request_messages"] = (
-                        llm_response_obj.request_messages
-                    )
+                    prompt_evidence["request_messages"] = llm_response_obj.request_messages
                 if llm_response_obj.tool_evidence:
                     prompt_evidence["media_tools"] = llm_response_obj.tool_evidence
                 prompt_evidence["request_overrides"] = dict(prompt_evidence["request"])
@@ -1188,9 +1156,7 @@ class LLMService:
                         "provider": llm_response_obj.provider_used,
                         "settings_source": "outgoing_payload",
                     }
-                used_provider = self.config.llm_providers.get(
-                    llm_response_obj.provider_used
-                )
+                used_provider = self.config.llm_providers.get(llm_response_obj.provider_used)
                 if used_provider:
                     prompt_evidence["provider_settings"] = {
                         "api_mode": llm_response_obj.api_mode or used_provider.api_mode,
@@ -1303,9 +1269,7 @@ class LLMService:
 
             # Phase 5: Record successful provider API call and detailed LLM metrics
             if self.health_monitor and llm_response_obj.provider_used:
-                self.health_monitor.record_provider_success(
-                    llm_response_obj.provider_used
-                )
+                self.health_monitor.record_provider_success(llm_response_obj.provider_used)
                 self.health_monitor.record_llm_response(
                     provider=llm_response_obj.provider_used,
                     model=llm_response_obj.model_used,
@@ -1328,9 +1292,7 @@ class LLMService:
             validation = self.validator.validate(llm_response, filtered["msg"], context)
             if not validation.valid:
                 if self.health_monitor:
-                    self.health_monitor.record_validation_failure(
-                        validation.reason or "unknown"
-                    )
+                    self.health_monitor.record_validation_failure(validation.reason or "unknown")
                 logger.warning(
                     f"[{correlation_id}] Response validation failed: {validation.reason} "
                     f"(severity: {validation.severity})"
@@ -1367,14 +1329,10 @@ class LLMService:
             if tool_fence is not None and not await tool_fence():
                 return
             if conversation is not None and sessions is not None:
-                if not await sessions.current(
-                    conversation
-                ) or not await sessions.store.prepare(
+                if not await sessions.current(conversation) or not await sessions.store.prepare(
                     conversation.turn, formatted_parts
                 ):
-                    logger.info(
-                        "Conversation reply discarded after a state or erasure change"
-                    )
+                    logger.info("Conversation reply discarded after a state or erasure change")
                     return
 
             # 11. Send to chat or log
@@ -1389,9 +1347,9 @@ class LLMService:
                     if tool_fence is not None and not await tool_fence():
                         return
                     if conversation is not None and sessions is not None:
-                        if not await sessions.current(
-                            conversation
-                        ) or not await sessions.store.arm(conversation.turn, i):
+                        if not await sessions.current(conversation) or not await sessions.store.arm(
+                            conversation.turn, i
+                        ):
                             logger.info(
                                 "Conversation dispatch stopped after a state or erasure change"
                             )
@@ -1438,9 +1396,7 @@ class LLMService:
 
             # 13. Record response (update rate limit state)
             if sent or not self.config.testing.dry_run:
-                await self.rate_limiter.record_response(
-                    filtered["username"], trigger_result
-                )
+                await self.rate_limiter.record_response(filtered["username"], trigger_result)
 
                 # Phase 5: Track successful response sent
                 if self.health_monitor:
@@ -1473,17 +1429,12 @@ class LLMService:
                 try:
                     await sessions.store.finish(conversation.turn)
                 except Exception:
-                    logger.warning(
-                        "Conversation lease will expire after cleanup failure"
-                    )
+                    logger.warning("Conversation lease will expire after cleanup failure")
             if facet_runtime is not None and attempt is not None:
                 facet_runtime.record_reply(attempt)
 
     def _eligible_for_facet_shadow(self, filtered: dict[str, Any]) -> bool:
-        if (
-            filtered["username"].casefold()
-            == self.config.personality.character_name.casefold()
-        ):
+        if filtered["username"].casefold() == self.config.personality.character_name.casefold():
             return False
         text = filtered["msg"].strip().casefold()
         if not text or text.startswith(MessageListener.COMMAND_PREFIXES):
@@ -1612,9 +1563,7 @@ class LLMService:
         delay = data.get("delay_seconds", 5)
         reason = data.get("reason", "Group restart")
 
-        logger.warning(
-            f"Group restart requested: {reason}. Shutting down in {delay}s..."
-        )
+        logger.warning(f"Group restart requested: {reason}. Shutting down in {delay}s...")
 
         # Wait for delay period
         await asyncio.sleep(delay)
@@ -1622,9 +1571,7 @@ class LLMService:
         # Initiate graceful shutdown
         await self.stop(reason=f"Group restart: {reason}")
 
-    def set_config_reload_callback(
-        self, callback: Callable[[], Awaitable[dict[str, Any]]]
-    ) -> None:
+    def set_config_reload_callback(self, callback: Callable[[], Awaitable[dict[str, Any]]]) -> None:
         """Set callback used by RPC system.reload to refresh config from source."""
         self._config_reload_callback = callback
         if self.command_handler:
@@ -1639,9 +1586,7 @@ class LLMService:
         self._config_source_callback = source_callback
         self._config_save_callback = save_callback
         if self.command_handler:
-            self.command_handler.set_source_config_callbacks(
-                source_callback, save_callback
-            )
+            self.command_handler.set_source_config_callbacks(source_callback, save_callback)
 
     def _get_rate_limit_snapshot(self) -> dict[str, Any]:
         """Collect lightweight live counters for rate limit dashboard RPC."""
@@ -1655,9 +1600,7 @@ class LLMService:
                 rl.last_response_time.isoformat() if rl.last_response_time else None
             ),
             "last_mention_response": (
-                rl.last_mention_response.isoformat()
-                if rl.last_mention_response
-                else None
+                rl.last_mention_response.isoformat() if rl.last_mention_response else None
             ),
         }
 
@@ -1687,25 +1630,19 @@ class LLMService:
             "live facet bindings": old_config.live_facets != new_config.live_facets,
             "conversation sessions": old_config.conversation != new_config.conversation,
             "media tools": old_config.media_tools != new_config.media_tools,
-            "context providers": old_config.context.providers
-            != new_config.context.providers,
-            "service metadata": old_config.service_metadata
-            != new_config.service_metadata,
+            "context providers": old_config.context.providers != new_config.context.providers,
+            "service metadata": old_config.service_metadata != new_config.service_metadata,
             "metrics": old_config.metrics != new_config.metrics,
             "retention": old_config.retention != new_config.retention,
-            "confidence drift": old_config.confidence_drift
-            != new_config.confidence_drift,
+            "confidence drift": old_config.confidence_drift != new_config.confidence_drift,
             "compaction": old_config.compaction != new_config.compaction,
         }
         if any(restart_only.values()):
-            changed = ", ".join(
-                name for name, changed in restart_only.items() if changed
-            )
+            changed = ", ".join(name for name, changed in restart_only.items() if changed)
             raise ValueError(f"{changed} require a service restart")
         if (
             old_config.live_facets is not None
-            and old_config.personality.character_name
-            != new_config.personality.character_name
+            and old_config.personality.character_name != new_config.personality.character_name
         ):
             raise ValueError("Live facet bindings require a service restart")
 
@@ -1731,24 +1668,16 @@ class LLMService:
             self.context_manager.config = new_config
             self.deduplication_manager.reload_config(new_config.context)
             if self._context_pipeline is not None:
-                self._context_pipeline.set_budget(
-                    new_config.context.context_window_chars
-                )
+                self._context_pipeline.set_budget(new_config.context.context_window_chars)
             live = getattr(self, "_live_facets", None)
             if live is not None and live.conversations is not None:
                 live.conversations.config = new_config
 
-            logger.info(
-                f"TriggerEngine rebuilt with {len(self.trigger_engine.triggers)} triggers"
-            )
+            logger.info(f"TriggerEngine rebuilt with {len(self.trigger_engine.triggers)} triggers")
             logger.info("RateLimiter limits reloaded with existing counters")
             logger.info("SpamDetector policy reloaded with existing penalties")
-            logger.info(
-                f"PromptBuilder rebuilt for {new_config.personality.character_name}"
-            )
-            logger.info(
-                f"LLMManager rebuilt with {len(new_config.llm_providers)} providers"
-            )
+            logger.info(f"PromptBuilder rebuilt for {new_config.personality.character_name}")
+            logger.info(f"LLMManager rebuilt with {len(new_config.llm_providers)} providers")
             logger.info("Configuration hot-reload completed successfully")
 
         except Exception as e:
@@ -1784,9 +1713,7 @@ class LLMService:
         now = time.time()
         expires = self._self_service_cooldown.get(username, 0.0)
         if now < expires:
-            return (
-                False  # Don't consume the message â€” let triggers handle it normally
-            )
+            return False  # Don't consume the message â€” let triggers handle it normally
 
         is_forget = ss.phrase.lower() in msg
         is_inspect = ss.inspect_phrase.lower() in msg
@@ -1825,16 +1752,12 @@ class LLMService:
                 except Exception as exc:
                     logger.error("self-service forget failed for %s: %s", username, exc)
                     return True
-                logger.info(
-                    "audit: self-service forget by=%s deleted=%d", username, deleted
-                )
+                logger.info("audit: self-service forget by=%s deleted=%d", username, deleted)
                 reply = f"Done {username} â€” I've forgotten everything I knew about you ({deleted} fact(s) removed)."
                 if channel_name and not self.config.testing.dry_run:
                     await self.client.send_chat(channel_name, reply)
                 else:
-                    logger.info(
-                        "[DRY RUN / no channel] self-service forget reply: %s", reply
-                    )
+                    logger.info("[DRY RUN / no channel] self-service forget reply: %s", reply)
 
             elif is_inspect:
                 if provider is None:
@@ -1843,9 +1766,7 @@ class LLMService:
                 try:
                     records = await provider._store.get_all(where={"user": username})
                 except Exception as exc:
-                    logger.error(
-                        "self-service inspect failed for %s: %s", username, exc
-                    )
+                    logger.error("self-service inspect failed for %s: %s", username, exc)
                     return True
                 total = len(records)
                 if total == 0:
@@ -1854,31 +1775,18 @@ class LLMService:
                     limit = self.config.memory_commands.inspect_limit
                     top = sorted(
                         records,
-                        key=lambda r: -int(
-                            (r.get("metadata") or {}).get("importance", 1)
-                        ),
+                        key=lambda r: -int((r.get("metadata") or {}).get("importance", 1)),
                     )[: min(limit, 5)]
-                    lines = [
-                        str(r.get("document", ""))[:80]
-                        for r in top
-                        if r.get("document")
-                    ]
+                    lines = [str(r.get("document", ""))[:80] for r in top if r.get("document")]
                     summary = "; ".join(lines) if lines else "(no summaries)"
-                    reply = (
-                        f"{username}: I have {total} fact(s) stored. "
-                        f"Top: {summary}."
-                    )
+                    reply = f"{username}: I have {total} fact(s) stored. " f"Top: {summary}."
                 if channel_name and not self.config.testing.dry_run:
                     await self.client.send_chat(channel_name, reply)
                 else:
-                    logger.info(
-                        "[DRY RUN / no channel] self-service inspect reply: %s", reply
-                    )
+                    logger.info("[DRY RUN / no channel] self-service inspect reply: %s", reply)
 
         except Exception as exc:
-            logger.error(
-                "_check_self_service: unexpected error: %s", exc, exc_info=True
-            )
+            logger.error("_check_self_service: unexpected error: %s", exc, exc_info=True)
 
         # Set cooldown (REQ-206).
         if ss.cooldown_seconds > 0:

@@ -10,6 +10,7 @@ from kryten_llm.models.phase3 import LLMResponse
 @pytest.fixture
 def mock_config():
     config = MagicMock(spec=LLMConfig)
+    config.library_checkout = MagicMock(enabled=False)
     config.testing = MagicMock()
     config.testing.dry_run = False
     config.channels = [{"channel": "test-channel"}]

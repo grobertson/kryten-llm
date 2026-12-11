@@ -96,6 +96,7 @@ async def test_media_change_validation_integration():
 
     # Mock Config
     mock_config = MagicMock(spec=LLMConfig)
+    mock_config.library_checkout = MagicMock(enabled=False)
     mock_config.validation = ValidationConfig(min_length=5, max_length=100)
     mock_config.chat_min_delay = 1.0
     mock_config.chat_jitter = 0.5
@@ -182,6 +183,7 @@ async def test_media_change_validation_integration():
 async def test_media_change_validation_failure():
     """Test media change flow when validation fails."""
     mock_config = MagicMock(spec=LLMConfig)
+    mock_config.library_checkout = MagicMock(enabled=False)
     mock_config.validation = ValidationConfig(
         min_length=100
     )  # Set high min length to force failure
@@ -260,6 +262,7 @@ async def test_media_change_validation_failure():
 async def test_llm_failure_handling():
     """Test handling of LLM generation failure."""
     mock_config = MagicMock(spec=LLMConfig)
+    mock_config.library_checkout = MagicMock(enabled=False)
     mock_config.validation = ValidationConfig()
     mock_config.chat_min_delay = 1.0
     mock_config.chat_jitter = 0.5

@@ -10,6 +10,7 @@ from kryten_llm.models.phase3 import LLMRequest, LLMResponse
 @pytest.fixture
 def mock_config():
     config = MagicMock(spec=LLMConfig)
+    config.library_checkout = MagicMock(enabled=False)
     config.llm_providers = {}
     config.retry_strategy = MagicMock()
     config.retry_strategy.initial_delay = 0.1
