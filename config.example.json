@@ -1,4 +1,27 @@
 {
+  "media_tools": {
+    "enabled": false,
+    "mode": "model",
+    "provider": null,
+    "fallback_providers": [],
+    "reply_char_limit": 224,
+    "model_attempt_timeout_seconds": 12,
+    "mcp_url": "http://kryten-media-mcp:8000/mcp",
+    "token_env": "KRYTEN_MEDIA_MCP_TOKEN",
+    "max_calls": 2,
+    "max_rounds": 2,
+    "timeout_seconds": 5,
+    "workflow_timeout_seconds": 30,
+    "result_char_budget": 6000
+  },
+  "conversation": {
+    "mode": "off",
+    "max_turns": 8,
+    "idle_seconds": 600,
+    "lifetime_seconds": 3600,
+    "capacity": 128,
+    "room_context_messages": 8
+  },
   "nats": {
     "servers": ["nats://localhost:4222"],
     "connect_timeout": 10,
@@ -11,6 +34,8 @@
       "channel": "420grindhouse"
     }
   ],
+  "live_facets": null,
+  "_ambient_relationships_comment": "Opt-in live_facets.ambient_relationships settings and rollout guidance are documented in docs/29-ambient-relationships/README.md. Familiarity uses observed registered-user participation; passive warmth/ease scoring is shadow-only.",
   "templates": {
     "dir": "templates",
     "system": "system.j2",
@@ -62,6 +87,18 @@
       "base_url": "http://localhost:1234/v1",
       "api_key": "not-needed",
       "model": "qwen2.5-7b-instruct",
+      "_reasoning_comment": "Defaults preserve Chat Completions. For LM Studio reasoning models, see docs/REASONING_MODELS.md: api_mode=responses, reasoning_effort=low. Supported effort depends on the model; it is not a hard reasoning-token cap. Set temperature=null if required by the model.",
+      "api_mode": "chat_completions",
+      "reasoning_effort": null,
+      "token_limit_parameter": "max_tokens",
+      "_sampling_comment": "Optional sampling fields are omitted when null. Values inherit per selected provider; backend support varies. LM Studio calls its repetition multiplier repeat_penalty. See docs/REASONING_MODELS.md.",
+      "top_p": null,
+      "top_k": null,
+      "min_p": null,
+      "presence_penalty": null,
+      "frequency_penalty": null,
+      "repeat_penalty": null,
+      "seed": null,
       "max_tokens": 256,
       "temperature": 0.8,
       "timeout_seconds": 30,
@@ -351,6 +388,15 @@
             },
             "provider_priority": ["extractor_local"],
             "round_robin": false
+          },
+          "grounded": {
+            "_comment": "Opt-in evidence-first extraction. The review inbox is per bot. Set verifier to a dedicated provider map to use a second model.",
+            "enabled": false,
+            "context_messages": 12,
+            "recover_empty_to_review": false,
+            "review_path": null,
+            "review_retention_days": 14,
+            "verifier": null
           },
           "structured_output": { "mode": "auto" },
           "attribution": { "lookback_messages": 8, "min_confidence": 0.6 },

@@ -7,7 +7,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Add application-controlled TMDB verification with a dedicated media provider,
+  bounded provider fallback, grounded title/TV selectors, full-credit filtering,
+  season/episode retrieval, focused evidence and single-message factual replies.
+
+- Add opt-in read-only TMDB lookup through a shared MCP server, with portable
+  Chat Completions/Responses tool handling, bounded workflows, schema/ID validation,
+  context reservation, erasure fences and lookup evidence.
+
+- Remove request-specific LM Studio Responses routing. Portable reconstructed
+  history now uses each provider's configured endpoint, including fallback.
+
+- Add opt-in reconstructed explicit-mention conversations with bounded expiring
+  per-person ledgers, live-echo delivery evidence, erasure fences, exact-role prompt
+  inspection and Responses/Chat Completions fallback. Keep backend response storage
+  disabled after the installed LM Studio failed lifecycle compatibility probes.
+
+- Add opt-in ambient familiarity for registered participants and bounded, background passive affect classification in shadow mode. Preserve direct reply eligibility and record deterministic exposure even when the direct Observer fails, subject to erasure fences.
+- Add optional provider and request controls for top-p, top-k, min-p, presence/frequency/repetition penalties, and seed. Record actual outgoing generation fields on successful prompt inspection, with caller overrides retained separately.
+- Add configurable reasoning effort and a stateless Responses API path for reasoning models, with optional temperature omission and Chat Completions token-limit field selection.
+- Honor each routed provider's generation budget, allow longer configured token/time limits, and fall back immediately when a model produces only reasoning; retain reasoning traces in logs and record finish reason and reasoning-token usage.
+- Give live Observer scoring custom-facet endpoint tags, bounds, resolved character baselines and constraints.
+- Add the FaxHeadroom v6 continuity profile and a bounded care/glitch impulse relationship.
+- Correct multi-turn evaluations to retain independent assistant histories and match production prompt order; add fixed-prior scoring and counterfactual state probes.
+- Add redacted, fingerprinted runtime settings RPCs with Pydantic validation
+  and restart-only guards for unsafe sections.
+- Retain exact prompt template, routing, sampling, and pinned generation metadata
+  alongside response context evidence.
+- Add complete source config inspection and atomic, fingerprinted saves while
+  preserving source-only comments and secret environment references.
+
+- Add the Max-inspired FaxHeadroom v5 persona with four portable bundles, 19 facets, and 14 bounded cross-bundle relationships.
+- Place carried-over personality cues before active persona and media-honesty rules.
+- Add repeated synthetic voice/grounding trials and tests for empathy dampening, recovery, and optional bundle endpoints.
+
+- Add a warmer FaxHeadroom v4 persona and character-specific empathy/satire baseline overrides.
+- Enforce media evidence instructions across template, active-profile, and fallback system prompts.
+
+- Enable registered-user live personality guidance, weighted per-person affect, and topic-matched approved-memory callbacks.
+- Add the FaxHeadroom v3 parody persona, 15-facet profile, three portable bundles, and repeatable synthetic conversation trials.
+
+- Add the FaxHeadroom v2 station-announcer preset following a comparison with FaxyBrown's live prompts.
+- Bind media context read-only to Robot-owned playlist KV during startup and media changes.
+
+- Add a versioned FaxHeadroom film-club host baseline and bot/room checks for prompt inspection commands.
+
+### Added
+
+- Opt-in evidence-first fact extraction with stable source IDs, exact quotes,
+  selective verification, and a durable fact-review inbox.
+- A paired, read-only extraction audit with fixed eligible messages and blinded
+  human reference import and export.
+
+- Added opt-in recovery drafts for usable grounded passes with zero proposals.
+  These require exact verified evidence and an operator approval before recall.
+
+- Added opt-in continuous Observer scoring and private approved-fact recall
+  for explicitly enrolled live pilot accounts.
+
+- Added opt-in live fact recording with exact speaker-bound citations and
+  a verification pass for every automatic admission to the v2 store.
+
 ### Fixed
+
+- Align `kryten-py` 0.18.1 and `kryten-personality` 0.5.0 in the LLM lockfile and
+  reproducible image build, fixing cross-package imports for live FaxHeadroom facets.
+- Include the triggering chat message in direct-mention prompts, even when
+  chat history is disabled or background context reaches the prompt limit.
+- Skip standalone movie dialogue and its chat reactions before live and seed
+  fact extraction. Preserve mixed sentences and existing seed checkpoints.
 
 - **`config.example.json` shipped fact categories that do not exist.** The
   `category_routing` example used `skill` and `history` in `order`, `labels` and
@@ -104,6 +172,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   up at the first short item after the current one. `next_video` is also re-derived from
   KV on every media change (previously cleared and only ever set at startup), so the hint
   survives promos inserted between features.
+
+## [0.13.0] - 2026-11-24
+
+### Added
+
+- Added a bot-owned PostgreSQL fact and episode store with source quotations, revisioned corrections, retention, and subject erasure.
+- Added a separate NATS memory operator with room binding, receipt-aware access, and periodic expiration.
+
+## [0.12.0] - 2026-11-24
+
+### Added
+
+- Added an injectable synthetic facet shadow runtime with durable transport receipts, exact source linkage, and multipart reply evidence.
+- Added an opt-in reply-context cache that pins bounded tone and pacing guidance. The standard service startup continues on the legacy path.
 
 ## [0.11.1] - 2026-08-28
 

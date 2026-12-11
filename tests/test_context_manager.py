@@ -446,3 +446,40 @@ class TestFindNextPlayable:
 
         assert result is not None
         assert result["title"] == "Straight Feature"
+
+
+@pytest.mark.asyncio
+async def test_robot_media_survives_startup_change_and_prompt_assembly(llm_config):
+    from types import SimpleNamespace
+    from kryten_llm.components.context.base import ContextRequest
+    from kryten_llm.components.context.pipeline import ContextPipeline
+    from kryten_llm.components.prompt_builder import PromptBuilder
+
+    llm_config.context.include_video_context = True
+    llm_config.context.include_chat_history = True
+    llm_config.context.providers = [
+        {"type": "video", "enabled": True}, {"type": "chat_history", "enabled": True},
+    ]
+    manager = ContextManager(llm_config)
+    client = SimpleNamespace(get_kv_store=AsyncMock(return_value=object()),
+                             get_or_create_kv_bucket=AsyncMock())
+    current = {"uid": 1, "title": "Synthetic feature A", "seconds": 3600, "type": "yt"}
+    async def read(bucket, key, **kwargs):
+        return current if key == "current" else [current]
+    with patch("kryten_llm.components.context_manager.kv_get", side_effect=read):
+        await manager.load_initial_state(client)
+        assert manager.current_video.title == "Synthetic feature A"
+        await manager._handle_video_change(create_change_media_event(title="Synthetic feature B"))
+    client.get_kv_store.assert_awaited()
+    client.get_or_create_kv_bucket.assert_not_awaited()
+    manager.add_chat_message("Sam", "That cardboard spaceship is magnificent.")
+    pipeline = ContextPipeline.from_config(llm_config, {"context_manager": manager})
+    context = await pipeline.build(ContextRequest("Sam", "What is playing?", None, "test-channel"))
+    prompt = PromptBuilder(llm_config).build_user_prompt(
+        "Sam", "What is playing?", None, context,
+        trigger_result={"trigger_type": "mention", "trigger_name": "bot"},
+    )
+    assert "Currently playing: Synthetic feature B" in prompt
+    assert "Synthetic feature A" not in prompt
+    assert "That cardboard spaceship is magnificent." in prompt
+    assert "What is playing?" in prompt

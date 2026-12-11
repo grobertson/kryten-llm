@@ -1,7 +1,9 @@
 """Configuration management for kryten-llm."""
 
+from typing import Literal
+
 from kryten import KrytenConfig  # type: ignore[import-untyped]
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # ============================================================================
 # LLM-Specific Configuration Models
@@ -11,7 +13,9 @@ from pydantic import BaseModel, Field
 class PersonalityConfig(BaseModel):
     """Bot personality configuration."""
 
-    character_name: str = Field(default="CynthiaRothbot", description="Bot character name")
+    character_name: str = Field(
+        default="CynthiaRothbot", description="Bot character name"
+    )
     character_description: str = Field(
         default="legendary martial artist and actress",
         description="Character description for LLM context",
@@ -24,7 +28,9 @@ class PersonalityConfig(BaseModel):
         default=["kung fu", "action movies", "martial arts", "B-movies"],
         description="Areas of expertise",
     )
-    response_style: str = Field(default="short and punchy", description="Desired response style")
+    response_style: str = Field(
+        default="short and punchy", description="Desired response style"
+    )
     name_variations: list[str] = Field(
         default=["cynthia", "rothrock", "cynthiarothbot"],
         description="Alternative names that trigger mentions",
@@ -58,6 +64,64 @@ class PersonalityConfig(BaseModel):
     )
 
 
+class MediaToolsConfig(BaseModel):
+    """Read-only media tools executed by Kryten through a private MCP server."""
+
+    enabled: bool = False
+    mode: Literal["model", "verified"] = "model"
+    provider: str | None = None
+    fallback_providers: list[str] = Field(default_factory=list, max_length=3)
+    reply_char_limit: int = Field(default=224, ge=100, le=255)
+    model_attempt_timeout_seconds: int = Field(default=12, ge=1, le=30)
+    mcp_url: str = "http://kryten-media-mcp:8000/mcp"
+    token_env: str = "KRYTEN_MEDIA_MCP_TOKEN"
+    max_calls: int = Field(default=2, ge=1, le=4)
+    max_rounds: int = Field(default=2, ge=1, le=3)
+    timeout_seconds: int = Field(default=5, ge=1, le=15)
+    workflow_timeout_seconds: int = Field(default=30, ge=5, le=60)
+    result_char_budget: int = Field(default=6000, ge=1000, le=12000)
+
+    @model_validator(mode="after")
+    def private_endpoint(self) -> "MediaToolsConfig":
+        from urllib.parse import urlsplit
+
+        url = urlsplit(self.mcp_url)
+        if (
+            url.scheme not in ("http", "https")
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path != "/mcp"
+        ):
+            raise ValueError(
+                "Use a configured HTTP MCP endpoint without embedded credentials"
+            )
+        if not self.token_env.isidentifier():
+            raise ValueError("Use an environment variable name for the MCP credential")
+        return self
+
+
+class ConversationConfig(BaseModel):
+    """Bounded, provider-independent mention history owned by Kryten."""
+
+    mode: Literal["off", "reconstructed"] = "off"
+    max_turns: int = Field(default=8, ge=1, le=16)
+    idle_seconds: int = Field(default=600, ge=30, le=3600)
+    lifetime_seconds: int = Field(default=3600, ge=30, le=3600)
+    capacity: int = Field(default=128, ge=1, le=256)
+    room_context_messages: int = Field(default=8, ge=0, le=16)
+
+    @model_validator(mode="after")
+    def bounded_lifetime(self) -> "ConversationConfig":
+        if self.idle_seconds > self.lifetime_seconds:
+            raise ValueError(
+                "Conversation idle limit must not exceed its absolute lifetime"
+            )
+        return self
+
+
 class LLMProvider(BaseModel):
     """LLM provider configuration.
 
@@ -66,13 +130,49 @@ class LLMProvider(BaseModel):
     """
 
     name: str = Field(description="Provider identifier")
-    type: str = Field(description="Provider type: openai_compatible, openrouter, anthropic")
+    type: str = Field(
+        description="Provider type: openai_compatible, openrouter, anthropic"
+    )
     base_url: str = Field(description="API base URL")
     api_key: str = Field(description="API key for authentication")
     model: str = Field(description="Model identifier")
-    max_tokens: int = Field(default=256, description="Maximum tokens in response", ge=1, le=4096)
-    temperature: float = Field(default=0.8, description="Sampling temperature", ge=0.0, le=2.0)
-    timeout_seconds: int = Field(default=30, description="Request timeout", ge=1, le=120)
+    api_mode: Literal["chat_completions", "responses"] = Field(
+        default="chat_completions", description="OpenAI-compatible inference endpoint"
+    )
+    reasoning_effort: (
+        Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"] | None
+    ) = Field(
+        default=None,
+        description="Optional model-supported reasoning effort; not a hard token limit",
+    )
+    token_limit_parameter: Literal["max_tokens", "max_completion_tokens"] = Field(
+        default="max_tokens", description="Token limit field for Chat Completions"
+    )
+    max_tokens: int = Field(
+        default=256,
+        description="Total generation budget, including reasoning where applicable",
+        ge=1,
+    )
+    temperature: float | None = Field(
+        default=0.8,
+        description="Sampling temperature; null omits it for reasoning models",
+        ge=0.0,
+        le=2.0,
+    )
+    timeout_seconds: int = Field(default=30, description="Total request timeout", ge=1)
+    top_p: float | None = Field(default=None, ge=0.0, le=1.0)
+    top_k: int | None = Field(default=None, ge=0)
+    min_p: float | None = Field(default=None, ge=0.0, le=1.0)
+    presence_penalty: float | None = Field(default=None, ge=-2.0, le=2.0)
+    frequency_penalty: float | None = Field(default=None, ge=-2.0, le=2.0)
+    repeat_penalty: float | None = Field(
+        default=None,
+        gt=0.0,
+        description="Multiplicative repetition penalty (LM Studio field name)",
+    )
+    seed: int | None = Field(
+        default=None, description="Optional backend-supported sampling seed"
+    )
     max_retries: int = Field(
         default=3, description="Maximum retry attempts per provider", ge=0, le=10
     )
@@ -98,14 +198,18 @@ class Trigger(BaseModel):
     """
 
     name: str = Field(description="Trigger identifier")
-    patterns: list[str] = Field(description="List of regex patterns or strings to match")
+    patterns: list[str] = Field(
+        description="List of regex patterns or strings to match"
+    )
     probability: float = Field(
         default=1.0, description="Probability of responding (0.0-1.0)", ge=0.0, le=1.0
     )
     cooldown_seconds: int = Field(
         default=300, description="Cooldown between trigger activations", ge=0
     )
-    context: str = Field(default="", description="Additional context to inject into prompt")
+    context: str = Field(
+        default="", description="Additional context to inject into prompt"
+    )
     response_style: str | None = Field(
         default=None, description="Override response style for this trigger"
     )
@@ -126,7 +230,7 @@ class Trigger(BaseModel):
         default=None,
         description=(
             "Pin this trigger to a specific routing tier, bypassing signal threshold. "
-            "'premium' or 'economy'. None = use signal routing (REQ-325–329)."
+            "'premium' or 'economy'. None = use signal routing (REQ-325â€“329)."
         ),
     )
 
@@ -179,7 +283,9 @@ class ContextConfig(BaseModel):
     include_video_context: bool = Field(
         default=True, description="Include current video in prompts"
     )
-    include_chat_history: bool = Field(default=True, description="Include recent chat in prompts")
+    include_chat_history: bool = Field(
+        default=True, description="Include recent chat in prompts"
+    )
     max_video_title_length: int = Field(
         default=200, ge=50, le=500, description="Maximum video title length"
     )
@@ -228,14 +334,18 @@ class FormattingConfig(BaseModel):
     continuation_indicator: str = Field(
         default=" ...", description="Continuation indicator for multi-part messages"
     )
-    enable_emoji_limiting: bool = Field(default=False, description="Enable emoji count limiting")
+    enable_emoji_limiting: bool = Field(
+        default=False, description="Enable emoji count limiting"
+    )
     max_emoji_per_message: int | None = Field(
         default=None, ge=1, description="Maximum emoji per message (if enabled)"
     )
     remove_self_references: bool = Field(
         default=True, description="Remove self-referential phrases"
     )
-    remove_llm_artifacts: bool = Field(default=True, description="Remove common LLM artifacts")
+    remove_llm_artifacts: bool = Field(
+        default=True, description="Remove common LLM artifacts"
+    )
     artifact_patterns: list[str] = Field(
         default=[
             r"^Here's ",
@@ -255,11 +365,15 @@ class ValidationConfig(BaseModel):
     Phase 4: Controls response quality validation (REQ-009 through REQ-015).
     """
 
-    min_length: int = Field(default=10, ge=1, description="Minimum response length in characters")
+    min_length: int = Field(
+        default=10, ge=1, description="Minimum response length in characters"
+    )
     max_length: int = Field(
         default=2000, ge=100, description="Maximum response length before splitting"
     )
-    check_repetition: bool = Field(default=True, description="Check for repetitive responses")
+    check_repetition: bool = Field(
+        default=True, description="Check for repetitive responses"
+    )
     repetition_history_size: int = Field(
         default=10,
         ge=1,
@@ -272,14 +386,18 @@ class ValidationConfig(BaseModel):
         le=1.0,
         description="Similarity threshold for repetition (0.0-1.0)",
     )
-    check_relevance: bool = Field(default=False, description="Check response relevance to input")
+    check_relevance: bool = Field(
+        default=False, description="Check response relevance to input"
+    )
     relevance_threshold: float = Field(
         default=0.5, ge=0.0, le=1.0, description="Minimum relevance score"
     )
     inappropriate_patterns: list[str] = Field(
         default=[], description="Regex patterns for inappropriate content"
     )
-    check_inappropriate: bool = Field(default=False, description="Check for inappropriate content")
+    check_inappropriate: bool = Field(
+        default=False, description="Check for inappropriate content"
+    )
 
 
 class MessageWindow(BaseModel):
@@ -338,7 +456,9 @@ class SpamDetectionConfig(BaseModel):
     penalty_multiplier: float = Field(
         default=2.0, ge=1.0, description="Penalty duration multiplier"
     )
-    max_penalty: int = Field(default=600, ge=60, description="Maximum penalty duration in seconds")
+    max_penalty: int = Field(
+        default=600, ge=60, description="Maximum penalty duration in seconds"
+    )
     penalty_durations: list[int] | None = Field(
         default=None,
         description="Explicit penalty durations (overrides initial_penalty/multiplier if set)",
@@ -416,7 +536,9 @@ class ErrorHandlingConfig(BaseModel):
         ],
         description="Fallback messages for errors",
     )
-    log_full_context: bool = Field(default=True, description="Log full context on errors")
+    log_full_context: bool = Field(
+        default=True, description="Log full context on errors"
+    )
     generate_correlation_ids: bool = Field(
         default=True, description="Generate correlation IDs for request tracking"
     )
@@ -430,7 +552,9 @@ class MetricsConfig(BaseModel):
     """
 
     enabled: bool = Field(default=True, description="Enable metrics HTTP server")
-    port: int = Field(default=28286, ge=1024, le=65535, description="HTTP port for metrics")
+    port: int = Field(
+        default=28286, ge=1024, le=65535, description="HTTP port for metrics"
+    )
     host: str = Field(default="0.0.0.0", description="Host to bind metrics server")
 
 
@@ -442,7 +566,9 @@ class ServiceMetadata(BaseModel):
     and publishes health/heartbeat information.
     """
 
-    service_name: str = Field(default="llm", description="Service identifier for discovery")
+    service_name: str = Field(
+        default="llm", description="Service identifier for discovery"
+    )
 
     service_version: str = Field(default="1.0.0", description="Service version string")
 
@@ -509,7 +635,7 @@ class ExtractorLLMConfig(BaseModel):
     """Dedicated LLM connection for the fact extractor (REQ-001, REQ-002).
 
     Structurally isolated from the response-generation ``llm_providers`` /
-    ``default_provider`` — the extractor gets its own provider map and priority
+    ``default_provider`` â€” the extractor gets its own provider map and priority
     list, loaded into a *separate* ``LLMManager`` instance. There is no code
     path where a missing extractor config borrows message-generation credentials.
     """
@@ -554,7 +680,7 @@ class AttributionConfig(BaseModel):
 
 
 class SentimentConfig(BaseModel):
-    """Sentiment scoring toggle (REQ-031 — metadata only)."""
+    """Sentiment scoring toggle (REQ-031 â€” metadata only)."""
 
     enabled: bool = Field(default=True, description="Store sentiment as fact metadata")
 
@@ -630,6 +756,17 @@ class RetrievalBoostConfig(BaseModel):
     )
 
 
+class GroundedExtractionConfig(BaseModel):
+    """Evidence-first extraction rollout and per-bot review storage."""
+
+    enabled: bool = False
+    recover_empty_to_review: bool = False
+    context_messages: int = Field(default=12, ge=0, le=100)
+    verifier: ExtractorLLMConfig | None = None
+    review_path: str | None = Field(default=None, min_length=1)
+    review_retention_days: int = Field(default=14, ge=1, le=90)
+
+
 class ExtractorConfig(BaseModel):
     """Fact-extractor configuration (Phase 7f).
 
@@ -648,7 +785,10 @@ class ExtractorConfig(BaseModel):
         default=None,
         description="Dedicated extractor LLM connection (required when type==llm)",
     )
-    structured_output: StructuredOutputConfig = Field(default_factory=StructuredOutputConfig)
+    grounded: GroundedExtractionConfig = Field(default_factory=GroundedExtractionConfig)
+    structured_output: StructuredOutputConfig = Field(
+        default_factory=StructuredOutputConfig
+    )
     attribution: AttributionConfig = Field(default_factory=AttributionConfig)
     sentiment: SentimentConfig = Field(default_factory=SentimentConfig)
     scoring: ScoringConfig = Field(default_factory=ScoringConfig)
@@ -675,7 +815,7 @@ class AutoParticipationConfig(BaseModel):
         default=False, description="Enable semi-random conversational participation"
     )
 
-    # Sprint 11: Adaptive engagement (REQ-220–249)
+    # Sprint 11: Adaptive engagement (REQ-220â€“249)
     eagerness: float = Field(
         default=0.0,
         ge=0.0,
@@ -698,7 +838,9 @@ class AutoParticipationConfig(BaseModel):
     class EngagementWeightsConfig(BaseModel):
         """Per-component weights for the engagement score (REQ-225)."""
 
-        novelty: float = Field(default=0.5, ge=0.0, le=1.0, description="Weight for novelty signal")
+        novelty: float = Field(
+            default=0.5, ge=0.0, le=1.0, description="Weight for novelty signal"
+        )
         topical: float = Field(
             default=0.3,
             ge=0.0,
@@ -720,12 +862,12 @@ class AutoParticipationConfig(BaseModel):
             le=5.0,
             description=(
                 "Multiplicative bias ceiling for users the bot knows well (REQ-247). "
-                "1.0 = no bias. Start at 1.2–1.5 if enabling."
+                "1.0 = no bias. Start at 1.2â€“1.5 if enabling."
             ),
         )
 
     class PrecheckConfig(BaseModel):
-        """Silent-path pre-check thresholds (REQ-230–235)."""
+        """Silent-path pre-check thresholds (REQ-230â€“235)."""
 
         enabled: bool = Field(
             default=False,
@@ -739,7 +881,8 @@ class AutoParticipationConfig(BaseModel):
             ge=0.0,
             le=1.0,
             description=(
-                "Minimum novelty (1 − top-1 similarity) to pass pre-check. " "0.0 = signal ignored."
+                "Minimum novelty (1 âˆ’ top-1 similarity) to pass pre-check. "
+                "0.0 = signal ignored."
             ),
         )
         min_mood_cosine: float = Field(
@@ -785,10 +928,16 @@ class MediaChangeConfig(BaseModel):
 class TemplatesConfig(BaseModel):
     """Jinja2 template configuration."""
 
-    dir: str = Field(default="templates", description="Directory containing template files")
+    dir: str = Field(
+        default="templates", description="Directory containing template files"
+    )
     system: str = Field(default="system.j2", description="System prompt template")
-    default_trigger: str = Field(default="trigger.j2", description="Default user trigger template")
-    media_change: str = Field(default="media_change.j2", description="Media change prompt template")
+    default_trigger: str = Field(
+        default="trigger.j2", description="Default user trigger template"
+    )
+    media_change: str = Field(
+        default="media_change.j2", description="Media change prompt template"
+    )
 
 
 # ============================================================================
@@ -844,15 +993,17 @@ class ConfidenceDriftConfig(BaseModel):
 
 
 class CompactionConfig(BaseModel):
-    """Semantic fact compaction sweeper configuration (Sprint 19, REQ-395–399).
+    """Semantic fact compaction sweeper configuration (Sprint 19, REQ-395â€“399).
 
     When enabled, a background sweep periodically merges near-duplicate facts
-    (cosine similarity ≥ ``merge_threshold``) into a single canonical fact.
+    (cosine similarity â‰¥ ``merge_threshold``) into a single canonical fact.
 
     Default off (``enabled: false``) so existing deployments are unaffected.
     """
 
-    enabled: bool = Field(default=False, description="Enable compaction sweeper (default off)")
+    enabled: bool = Field(
+        default=False, description="Enable compaction sweeper (default off)"
+    )
     interval_hours: float = Field(
         default=24.0, ge=0.1, description="Compaction sweep interval in hours"
     )
@@ -865,7 +1016,9 @@ class CompactionConfig(BaseModel):
         le=1.0,
         description="Cosine similarity threshold for merging (0.85 = conservative)",
     )
-    importance_cap: int = Field(default=10000, ge=1, description="Maximum merged importance value")
+    importance_cap: int = Field(
+        default=10000, ge=1, description="Maximum merged importance value"
+    )
 
 
 # ============================================================================
@@ -911,7 +1064,7 @@ class SignalWeightsConfig(BaseModel):
 
 
 class RoutingConfig(BaseModel):
-    """Memory-aware model routing configuration (Sprint 15, REQ-310–329).
+    """Memory-aware model routing configuration (Sprint 15, REQ-310â€“329).
 
     When ``enabled = False`` (default) or ``tiers`` is empty, routing is a
     no-op and the existing ``default_provider_priority`` order is used.
@@ -919,7 +1072,9 @@ class RoutingConfig(BaseModel):
     production via ``llm_routing_signal`` histogram.
     """
 
-    enabled: bool = Field(default=False, description="Enable signal-based routing (default off)")
+    enabled: bool = Field(
+        default=False, description="Enable signal-based routing (default off)"
+    )
     signal_threshold: float = Field(
         default=0.0,
         ge=0.0,
@@ -932,7 +1087,7 @@ class RoutingConfig(BaseModel):
     tiers: dict[str, list[str]] = Field(
         default_factory=dict,
         description=(
-            "Tier name → provider priority list. Recognised names: 'economy', 'premium'. "
+            "Tier name â†’ provider priority list. Recognised names: 'economy', 'premium'. "
             "Empty = single tier (current behaviour, REQ-319)."
         ),
     )
@@ -943,15 +1098,19 @@ class RoutingConfig(BaseModel):
 
 
 class RetentionConfig(BaseModel):
-    """Retention sweeper configuration (Sprint 10, Sortie 2, REQ-180–186).
+    """Retention sweeper configuration (Sprint 10, Sortie 2, REQ-180â€“186).
 
     When enabled, a background task periodically expires facts that are both
     old (age > max_age_days) and low-value (importance <= expire_below_importance).
     Defaults to disabled so existing deployments are unaffected.
     """
 
-    enabled: bool = Field(default=False, description="Enable retention sweeper (default off)")
-    interval_hours: float = Field(default=24.0, ge=0.1, description="Sweep interval in hours")
+    enabled: bool = Field(
+        default=False, description="Enable retention sweeper (default off)"
+    )
+    interval_hours: float = Field(
+        default=24.0, ge=0.1, description="Sweep interval in hours"
+    )
     max_age_days: int = Field(
         default=180,
         ge=1,
@@ -965,11 +1124,13 @@ class RetentionConfig(BaseModel):
             "0 = age-only expiry (importance criterion disabled)."
         ),
     )
-    batch_size: int = Field(default=500, ge=1, description="Maximum IDs to delete per batch")
+    batch_size: int = Field(
+        default=500, ge=1, description="Maximum IDs to delete per batch"
+    )
 
 
 class MemoryCommandsConfig(BaseModel):
-    """Runtime memory command authorisation (Sprint 10, Sorties 1 & 5, REQ-170–179, 210–215).
+    """Runtime memory command authorisation (Sprint 10, Sorties 1 & 5, REQ-170â€“179, 210â€“215).
 
     Controls who may issue ``forget.user`` and ``inspect.user`` on
     ``kryten.llm.command``.
@@ -989,7 +1150,7 @@ class MemoryCommandsConfig(BaseModel):
 
 
 class SelfServiceConfig(BaseModel):
-    """In-chat self-service memory access (Sprint 10, Sorties 4 & 5, REQ-200–213).
+    """In-chat self-service memory access (Sprint 10, Sorties 4 & 5, REQ-200â€“213).
 
     Feature-flagged; default off.  When enabled, users may trigger
     ``forget me`` or ``what do you know about me`` in chat to manage their
@@ -1015,6 +1176,51 @@ class SelfServiceConfig(BaseModel):
     )
 
 
+class LiveFactRecordingConfig(BaseModel):
+    """Verified new fact writes in the bot-owned store."""
+
+    extractor: ExtractorConfig
+    ignored_speakers: list[str] = Field(default_factory=list)
+
+
+class AmbientRelationshipsConfig(BaseModel):
+    """Bounded passive exposure and shadow affect; no ambient replies or affect application."""
+
+    enabled: bool = False
+    exposure_window_seconds: int = Field(default=300, ge=60, le=3600)
+    daily_credit_cap: int = Field(default=12, ge=1, le=48)
+    exposure_change: float = Field(default=0.02, gt=0, le=0.05)
+    queue_capacity: int = Field(default=128, ge=16, le=512)
+    shadow_enabled: bool = False
+    shadow_interval_seconds: int = Field(default=60, ge=30, le=600)
+    shadow_max_messages: int = Field(default=32, ge=4, le=48)
+    shadow_context_messages: int = Field(default=8, ge=0, le=16)
+    shadow_retention_days: int = Field(default=14, ge=1, le=90)
+
+
+class LiveFacetsConfig(BaseModel):
+    """One bot's opt-in Observer and approved-memory pilot."""
+
+    bot_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+    room_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+    allowed_speakers: list[str] = Field(default_factory=list, max_length=128)
+    all_registered_speakers: bool = False
+    ignored_speakers: list[str] = Field(default_factory=list)
+    contextual_recall: bool = False
+    input_stream: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+    change_stream: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+    consumer: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+    subject_prefix: str = Field(pattern=r"^[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)+$")
+    state_dsn_env: str = Field(pattern=r"^[A-Z][A-Z0-9_]+$")
+    ledger_dsn_env: str = Field(pattern=r"^[A-Z][A-Z0-9_]+$")
+    observer: ExtractorLLMConfig
+    recall_enabled: bool = False
+    fact_recording: LiveFactRecordingConfig | None = None
+    ambient_relationships: AmbientRelationshipsConfig = Field(
+        default_factory=AmbientRelationshipsConfig
+    )
+
+
 class LLMConfig(KrytenConfig):
     """Extended configuration for kryten-llm service.
 
@@ -1025,6 +1231,10 @@ class LLMConfig(KrytenConfig):
     and default provider priority order (REQ-002, REQ-003, REQ-021).
     """
 
+    live_facets: LiveFacetsConfig | None = None
+    conversation: ConversationConfig = Field(default_factory=ConversationConfig)
+    media_tools: MediaToolsConfig = Field(default_factory=MediaToolsConfig)
+
     # LLM-specific configuration
     templates: TemplatesConfig = Field(
         default_factory=TemplatesConfig, description="Template settings"
@@ -1032,8 +1242,12 @@ class LLMConfig(KrytenConfig):
     personality: PersonalityConfig = Field(
         default_factory=PersonalityConfig, description="Bot personality configuration"
     )
-    llm_providers: dict[str, LLMProvider] = Field(description="LLM provider configurations")
-    default_provider: str = Field(default="local", description="Default LLM provider name")
+    llm_providers: dict[str, LLMProvider] = Field(
+        description="LLM provider configurations"
+    )
+    default_provider: str = Field(
+        default="local", description="Default LLM provider name"
+    )
     default_provider_priority: list[str] = Field(
         default_factory=list, description="Default provider priority order (Phase 3)"
     )
@@ -1049,7 +1263,9 @@ class LLMConfig(KrytenConfig):
         default_factory=MediaChangeConfig,
         description="Media change trigger configuration",
     )
-    triggers: list[Trigger] = Field(default_factory=list, description="Trigger word configurations")
+    triggers: list[Trigger] = Field(
+        default_factory=list, description="Trigger word configurations"
+    )
     rate_limits: RateLimits = Field(
         default_factory=RateLimits, description="Rate limiting configuration"
     )
@@ -1089,7 +1305,7 @@ class LLMConfig(KrytenConfig):
     ignored_users: list[str] = Field(
         default_factory=list,
         description=(
-            "Usernames to completely ignore — messages are dropped before any processing. "
+            "Usernames to completely ignore â€” messages are dropped before any processing. "
             "Use for economy bots, game bots, or other non-human accounts."
         ),
     )
@@ -1133,9 +1349,15 @@ class LLMConfig(KrytenConfig):
 
         # Validate default provider exists
         if self.default_provider not in self.llm_providers:
-            errors.append(f"Default provider '{self.default_provider}' not found in llm_providers")
+            errors.append(
+                f"Default provider '{self.default_provider}' not found in llm_providers"
+            )
 
         # Validate fallback providers exist
+        if self.media_tools.enabled and self.media_tools.mode == "verified":
+            for name in ([self.media_tools.provider] if self.media_tools.provider else []) + self.media_tools.fallback_providers:
+                if name not in self.llm_providers:
+                    errors.append(f"Media tool provider '{name}' not found in llm_providers")
         for provider_name, provider in self.llm_providers.items():
             if provider.fallback and provider.fallback not in self.llm_providers:
                 errors.append(

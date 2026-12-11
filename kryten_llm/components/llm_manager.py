@@ -5,8 +5,10 @@ resilient multi-provider LLM interactions with automatic fallback.
 """
 
 import asyncio
+import copy
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Dict, List, Optional, cast
@@ -21,6 +23,115 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_THINK_OPEN_RE = re.compile(r"<think\s*>", re.IGNORECASE)
+_THINK_CLOSE_RE = re.compile(r"</think\s*>", re.IGNORECASE)
+
+
+def _validated_tool_calls(value: object) -> list[dict]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > 8:
+        raise ValueError("Invalid tool-call list")
+    calls = []
+    seen = set()
+    for call in value:
+        if not isinstance(call, dict) or call.get("type") != "function":
+            raise ValueError("Unsupported tool-call type")
+        function = call.get("function", {})
+        identity = call.get("id")
+        if (
+            not isinstance(identity, str)
+            or not 0 < len(identity) <= 256
+            or identity in seen
+            or not isinstance(function, dict)
+            or not isinstance(function.get("name"), str)
+            or re.fullmatch(r"[A-Za-z0-9_-]{1,64}", function["name"]) is None
+            or not isinstance(function.get("arguments"), str)
+            or len(function["arguments"]) > 4000
+        ):
+            raise ValueError("Invalid tool-call fields")
+        seen.add(identity)
+        calls.append(
+            {
+                "id": identity,
+                "type": "function",
+                "function": {
+                    "name": function["name"],
+                    "arguments": function["arguments"],
+                },
+            }
+        )
+    return calls
+
+
+def _valid_messages(messages: list[dict]) -> bool:
+    for item in messages:
+        if not isinstance(item, dict) or item.get("role") not in (
+            "system",
+            "user",
+            "assistant",
+            "tool",
+        ):
+            return False
+        if item["role"] == "assistant" and item.get("tool_calls"):
+            _validated_tool_calls(item["tool_calls"])
+            if item.get("content") is not None and not isinstance(item["content"], str):
+                return False
+        elif not isinstance(item.get("content"), str):
+            return False
+        if item["role"] == "tool" and not isinstance(item.get("tool_call_id"), str):
+            return False
+    return bool(messages)
+
+
+def _responses_input(messages: list[dict]) -> list[dict]:
+    items = []
+    for message in messages:
+        if message["role"] == "tool":
+            items.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": message["tool_call_id"],
+                    "output": message["content"],
+                }
+            )
+        elif message.get("tool_calls"):
+            if message.get("content"):
+                items.append({"role": "assistant", "content": message["content"]})
+            for call in message["tool_calls"]:
+                items.append({"type": "function_call", "call_id": call["id"], **call["function"]})
+        else:
+            items.append(message)
+    return items
+
+
+def _split_reasoning(content: str) -> tuple[str, list[str]]:
+    """Separate tagged model reasoning from public response text."""
+    public_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    cursor = 0
+
+    while open_match := _THINK_OPEN_RE.search(content, cursor):
+        public_parts.append(content[cursor : open_match.start()])
+        close_match = _THINK_CLOSE_RE.search(content, open_match.end())
+        if close_match is None:
+            reasoning_parts.append(content[open_match.end() :])
+            cursor = len(content)
+            break
+        reasoning_parts.append(content[open_match.end() : close_match.start()])
+        cursor = close_match.end()
+
+    public_parts.append(content[cursor:])
+
+    public_content = "".join(public_parts)
+    if not reasoning_parts:
+        close_match = _THINK_CLOSE_RE.search(public_content)
+        if close_match is not None:
+            reasoning_parts.append(public_content[: close_match.start()])
+            public_content = public_content[close_match.end() :]
+
+    return public_content.strip(), [part.strip() for part in reasoning_parts if part.strip()]
+
 
 class RateLimitError(Exception):
     """Raised when a provider returns HTTP 429 Too Many Requests.
@@ -33,6 +144,10 @@ class RateLimitError(Exception):
     def __init__(self, message: str, *, retry_after: float | None = None) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+
+
+class EmptyCompletionError(ValueError):
+    """A provider generated no public answer; fall back without repeating the request."""
 
 
 @dataclass
@@ -316,7 +431,8 @@ class LLMManager:
                 logger.info(
                     f"LLM response generated using provider: {provider_name} "
                     f"(model={response.model_used}, time={response.response_time:.2f}s, "
-                    f"tokens={response.tokens_used})"
+                    f"tokens={response.tokens_used}, reasoning_tokens={response.reasoning_tokens}, "
+                    f"finish_reason={response.finish_reason})"
                 )
 
                 return response
@@ -479,7 +595,9 @@ class LLMManager:
             asyncio.TimeoutError: On timeout
         """
         # Build request
-        url = f"{provider.base_url.rstrip('/')}/chat/completions"
+        responses_api = provider.api_mode == "responses"
+        endpoint = "responses" if responses_api else "chat/completions"
+        url = f"{provider.base_url.rstrip('/')}/{endpoint}"
 
         # REQ-024: Support custom headers
         headers = {
@@ -496,28 +614,86 @@ class LLMManager:
         )
         max_tokens = request.max_tokens if request.max_tokens is not None else provider.max_tokens
 
-        payload = {
+        reasoning_effort = (
+            request.reasoning_effort
+            if request.reasoning_effort is not None
+            else provider.reasoning_effort
+        )
+        messages = [
+            {"role": "system", "content": request.system_prompt},
+            {"role": "user", "content": request.user_prompt},
+        ]
+        if request.messages is not None:
+            if not _valid_messages(request.messages):
+                raise ValueError("Invalid reconstructed conversation messages")
+            messages = request.messages
+        payload: dict = {
             "model": provider.model,
-            "messages": [
-                {"role": "system", "content": request.system_prompt},
-                {"role": "user", "content": request.user_prompt},
-            ],
-            "temperature": temperature,
-            "max_tokens": max_tokens,
+        }
+        if responses_api:
+            payload.update(
+                input=_responses_input(messages),
+                max_output_tokens=max_tokens,
+                store=False,
+            )
+            if reasoning_effort is not None:
+                payload["reasoning"] = {"effort": reasoning_effort}
+        else:
+            payload["messages"] = messages
+            payload[provider.token_limit_parameter] = max_tokens
+            if reasoning_effort is not None:
+                payload["reasoning_effort"] = reasoning_effort
+        if temperature is not None:
+            payload["temperature"] = temperature
+        if request.tools:
+            payload["tools"] = (
+                [{"type": "function", **tool["function"]} for tool in request.tools]
+                if responses_api
+                else request.tools
+            )
+            payload["tool_choice"] = request.tool_choice or "auto"
+
+        # Optional fields inherit per provider, including during fallback. Preserve zero values.
+        for key in (
+            "top_p",
+            "top_k",
+            "min_p",
+            "presence_penalty",
+            "frequency_penalty",
+            "repeat_penalty",
+            "seed",
+        ):
+            override = getattr(request, key)
+            value = override if override is not None else getattr(provider, key)
+            if value is not None:
+                payload[key] = value
+
+        request_parameters = {
+            key: value for key, value in payload.items() if key not in ("messages", "input")
         }
 
         # Phase 7f: native structured-output constraint when requested (REQ-014).
         if request.response_format is not None:
-            payload["response_format"] = request.response_format
+            if responses_api:
+                response_format = dict(request.response_format)
+                if response_format.get("type") == "json_schema":
+                    response_format = {
+                        "type": "json_schema",
+                        **response_format["json_schema"],
+                    }
+                payload["text"] = {"format": response_format}
+            else:
+                payload["response_format"] = request.response_format
 
         # SEC-001: Log without exposing API key
         logger.debug(
             f"Calling {provider_name}: model={provider.model}, "
-            f"temp={temperature}, max_tokens={max_tokens}"
+            f"api_mode={provider.api_mode}, temp={temperature}, max_tokens={max_tokens}, "
+            f"reasoning_effort={reasoning_effort}"
         )
 
         # DEBUG: Log full query payload when in DEBUG mode
-        if logger.isEnabledFor(logging.DEBUG):
+        if logger.isEnabledFor(logging.DEBUG) and request.messages is None:
             # Create a safe payload copy for logging (without sensitive headers)
             debug_payload = payload.copy()
             safe_headers = {k: v for k, v in headers.items() if k.lower() != "authorization"}
@@ -557,16 +733,87 @@ class LLMManager:
                     raise aiohttp.ClientError(f"HTTP {response.status}: {error_text[:200]}")
 
                 data = await response.json()
+                tool_calls = []
 
-                # Validate response format
-                if "choices" not in data or len(data["choices"]) == 0:
-                    raise ValueError("Invalid API response: no choices returned")
+                if responses_api:
+                    if data.get("status") == "failed" or data.get("error"):
+                        raise ValueError("Responses API generation failed")
+                    raw_content, reasoning_parts = self._parse_responses_output(data)
+                    tool_calls = (
+                        _validated_tool_calls(
+                            [
+                                {
+                                    "id": item.get("call_id"),
+                                    "type": "function",
+                                    "function": {
+                                        "name": item.get("name"),
+                                        "arguments": item.get("arguments"),
+                                    },
+                                }
+                                for item in data.get("output", [])
+                                if item.get("type") == "function_call"
+                            ]
+                        )
+                        if request.tools
+                        else []
+                    )
+                    finish_reason = data.get("status")
+                    incomplete_reason = (data.get("incomplete_details") or {}).get("reason")
+                    if incomplete_reason:
+                        finish_reason = incomplete_reason
+                else:
+                    if not data.get("choices"):
+                        raise ValueError("Invalid API response: no choices returned")
+                    choice = data["choices"][0]
+                    message = choice["message"]
+                    tool_calls = _validated_tool_calls(message.get("tool_calls"))
+                    raw_content = message.get("content")
+                    # Native reasoning-only responses may use null content.
+                    if raw_content is None:
+                        raw_content = ""
+                    if not isinstance(raw_content, str):
+                        raise ValueError("Invalid API response: message content is not text")
+                    reasoning_parts = [
+                        value.strip()
+                        for key in ("reasoning_content", "reasoning")
+                        if isinstance(value := message.get(key), str) and value.strip()
+                    ]
+                    finish_reason = choice.get("finish_reason")
 
-                content = data["choices"][0]["message"]["content"]
+                content, tagged_reasoning = _split_reasoning(raw_content)
+                reasoning_parts.extend(tagged_reasoning)
+                reasoning_parts = list(dict.fromkeys(reasoning_parts))
+                if reasoning_parts:
+                    logger.info(
+                        "[%s] Model reasoning trace (model=%s):\n%s",
+                        provider_name,
+                        provider.model,
+                        "\n".join(reasoning_parts),
+                    )
+
                 usage = data.get("usage", {})
                 tokens = usage.get("total_tokens")
-                prompt_tokens = usage.get("prompt_tokens")
-                completion_tokens = usage.get("completion_tokens")
+                prompt_tokens = usage.get("input_tokens" if responses_api else "prompt_tokens")
+                completion_tokens = usage.get(
+                    "output_tokens" if responses_api else "completion_tokens"
+                )
+                token_details = (
+                    usage.get(
+                        "output_tokens_details" if responses_api else "completion_tokens_details"
+                    )
+                    or {}
+                )
+                reasoning_tokens = token_details.get("reasoning_tokens")
+                if tool_calls and not request.tools:
+                    raise ValueError("Unexpected tool calls without enabled tools")
+                if not content and not tool_calls:
+                    raise EmptyCompletionError(
+                        "No public answer "
+                        f"(finish_reason={finish_reason}, completion_tokens={completion_tokens}, "
+                        f"reasoning_tokens={reasoning_tokens}, max_tokens={max_tokens}, "
+                        f"reasoning_effort={reasoning_effort}); check model reasoning controls "
+                        "and generation budget"
+                    )
 
                 return LLMResponse(
                     content=content,
@@ -575,4 +822,34 @@ class LLMManager:
                     tokens_used=tokens,
                     prompt_tokens=prompt_tokens,
                     completion_tokens=completion_tokens,
+                    finish_reason=finish_reason,
+                    reasoning_tokens=reasoning_tokens,
+                    request_parameters=request_parameters,
+                    api_mode="responses" if responses_api else "chat_completions",
+                    tool_calls=tool_calls,
+                    request_messages=copy.deepcopy(messages) if request.tools else [],
                 )
+
+    @staticmethod
+    def _parse_responses_output(data: dict) -> tuple[str, list[str]]:
+        """Read only assistant output text as public; retain separate reasoning for logs."""
+        output = data.get("output")
+        if not isinstance(output, list):
+            raise ValueError("Invalid Responses API response: output is not a list")
+        public_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        for item in output:
+            if item.get("type") == "message" and item.get("role") == "assistant":
+                for part in item.get("content", []):
+                    if part.get("type") == "output_text" and isinstance(part.get("text"), str):
+                        public_parts.append(part["text"])
+            elif item.get("type") == "reasoning":
+                for key in ("content", "summary"):
+                    parts = item.get(key, [])
+                    if isinstance(parts, str):
+                        reasoning_parts.append(parts)
+                    elif isinstance(parts, list):
+                        reasoning_parts.extend(
+                            part["text"] for part in parts if isinstance(part.get("text"), str)
+                        )
+        return "\n".join(public_parts), reasoning_parts

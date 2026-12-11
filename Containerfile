@@ -16,9 +16,12 @@ RUN apt-get update \
 # packages past their own lockfile.
 COPY pyproject.toml uv.lock README.md LICENSE requirements.lock.txt /tmp/kryten-llm/
 COPY kryten_llm /tmp/kryten-llm/kryten_llm
+COPY templates /tmp/kryten-llm/templates
+COPY .build-wheels/ /tmp/kryten-wheels/
 
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir --require-hashes -r /tmp/kryten-llm/requirements.lock.txt \
+    && find /tmp/kryten-wheels -name '*.whl' -exec pip install --no-cache-dir --no-deps {} + \
     && pip install --no-cache-dir --no-deps /tmp/kryten-llm
 
 # Fail the build rather than the deploy if the entry point is broken.

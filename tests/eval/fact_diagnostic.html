@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Kryten fact review</title>
+<style>
+:root { color-scheme: light dark; font: 16px/1.55 system-ui, sans-serif; --ink:#192525; --paper:#f6f7f3; --panel:#fff; --line:#ccd5ce; --accent:#076c62; --muted:#4f605b; --tint:#e7f2ed; }
+@media(prefers-color-scheme:dark){:root{--ink:#e7efeb;--paper:#14201f;--panel:#1c2b29;--line:#425550;--accent:#93dfd0;--muted:#a9beb7;--tint:#243d36}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink)}
+header,main,footer{max-width:1000px;margin:auto;padding:18px 24px}
+header{padding-top:28px}h1,h2{line-height:1.2;margin:0 0 12px}h1{font-size:1.9rem}h2{font-size:1.17rem;margin-top:22px}
+p{margin:8px 0 14px} .muted{color:var(--muted)} .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav{margin-top:16px}.grow{flex:1}button,select,input,textarea{font:inherit;color:inherit}
+button,select{border:1px solid var(--line);border-radius:7px;background:var(--panel);padding:5px 10px;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}button.primary{border-color:var(--accent);background:var(--tint);color:var(--accent);font-weight:650}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.row{display:grid;grid-template-columns:4.6rem minmax(0,1fr) auto;gap:12px;padding:9px 12px;align-items:start;border-top:1px solid var(--line)}
+.row.eligible{background:var(--tint)} .speaker{color:var(--muted);font-size:.85rem;font-weight:650}.message{white-space:pre-wrap;overflow-wrap:anywhere}
+.card{padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-bottom:12px}
+label{display:block;font-weight:600;margin:8px 0 4px}textarea{width:100%;resize:vertical;min-height:54px;background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:8px}
+details summary{cursor:pointer;color:var(--accent);font-weight:600}.transcript{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.transcript .row:first-child{border-top:0}.factlist{margin-top:16px}.candidate{margin:5px 0 10px}
+.conversation{margin-block:0 18px}.conversation .transcript{margin-top:10px}
+.review-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,20rem);align-items:start;gap:14px 22px}
+.review-card .claim{margin:3px 0 12px;font-weight:650;overflow-wrap:anywhere}
+.review-card .decision{min-width:0}.review-card select{width:100%;max-width:100%}
+.review-card label,.source-line .speaker{margin:0 0 4px}
+.source-line{border-left:3px solid var(--accent);background:var(--tint);padding:7px 11px;margin-top:6px;border-radius:0 6px 6px 0}
+.source-line.context{border-color:var(--line);background:var(--paper)}
+.source-line .message{margin:0}
+.claim-options{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.claim-options button[aria-pressed="true"]{border-color:var(--accent);background:var(--tint);color:var(--accent);font-weight:650}
+.additional-sources:not(:empty){margin-top:8px}
+@media(max-width:740px){.review-card{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:570px){header,main,footer{padding:12px}.row{grid-template-columns:3.5rem minmax(0,1fr);gap:5px 8px}.row button{grid-column:2;justify-self:start}.bar .grow{flex-basis:100%}}
+</style>
+</head>
+<body>
+<header>
+<h1 id="title"></h1><p id="guide" class="muted"></p>
+<aside id="evidence-help" class="card" hidden>
+  <strong>What counts as evidence</strong><p id="evidence-rule"></p>
+</aside>
+<details><summary>Review rubric</summary><p id="rubric"></p></details>
+<nav class="bar" aria-label="Windows">
+<button id="previous">Previous</button><label class="sr" for="window">Window</label><select id="window"></select>
+<button id="next">Next</button><span class="grow"></span>
+<button id="load">Open progress</button><input type="file" id="file" accept=".json,application/json" hidden>
+<button class="primary" id="save">Download progress</button>
+</nav>
+<p id="status" class="muted" role="status"></p>
+</header>
+<main id="content"></main>
+<footer><button class="primary" id="finish">Mark window reviewed</button><span class="muted" id="error" role="alert"></span></footer>
+<script type="application/json" id="packet">__KRYTEN_PACKET__</script>
+<script>
+"use strict";
+const data=JSON.parse(document.querySelector("#packet").textContent);
+const $=id=>document.getElementById(id);
+const windows=data.windows;
+const state=new Map();
+const reconcile=data.mode==="reconciliation";
+let current=0, dirty=false;
+const labels=[["","Choose verdict"],["useful","Suitable for memory"],["unsupported","Unsupported or missing qualifier"],["transient","Temporary"],["misattributed","Wrong speaker or fictional dialogue"],["uncertain","Unclear"]];
+function make(tag,text,cls){const node=document.createElement(tag);if(text!==null)node.textContent=text;if(cls)node.className=cls;return node}
+function draft(win){if(!state.has(win.w))state.set(win.w,reconcile?{complete:false,verdicts:{},links:{}}:{complete:false,facts:[]});return state.get(win.w)}
+function changed(item){item.complete=false;dirty=true;status();$("error").textContent=""}
+function status(){
+  const total=[...state.values()].filter(value=>value.complete).length;
+  $("status").textContent=total+" of "+windows.length+" windows reviewed"+(dirty?" · Progress has unsaved edits":"");
+  $("finish").textContent=draft(windows[current]).complete?"Window reviewed":"Mark window reviewed";
+  $("finish").disabled=draft(windows[current]).complete;
+}
+function fields(card,text,id,value,cb){
+  const label=make("label",text);label.htmlFor=id;card.append(label);
+  const input=make("textarea",null);input.id=id;input.value=value;
+  input.addEventListener("input",()=>cb(input.value));card.append(input);
+}
+function goto(index){
+  current=Math.max(0,Math.min(windows.length-1,index));
+  render();window.scrollTo(0,0);
+}
+function render(){
+  const win=windows[current], item=draft(win), root=$("content");
+  root.replaceChildren();
+  $("window").value=String(current);$("previous").disabled=current===0;$("next").disabled=current===windows.length-1;
+  const area=make("section",null,"transcript");
+  area.setAttribute("aria-label","Transcript. Highlighted messages can establish a fact.");
+  for(const [index,user,text] of win.rows){
+    const eligible=win.eligible.includes(index);
+    const row=make("div",null,eligible?"row eligible":"row");
+    row.append(make("span",user+" · "+(index+1),"speaker"),make("span",text,"message"));
+    if(eligible&&!reconcile){
+      const add=make("button","Add fact");add.setAttribute("aria-label","Add fact from message "+(index+1));
+      add.addEventListener("click",()=>{const number=item.facts.length;item.facts.push({user,index,quote:text,claim:""});changed(item);render();$("claim-"+number).focus()});
+      row.append(add);
+    }
+    area.append(row);
+  }
+  const hint=make("p","Highlighted messages can establish facts. Surrounding messages can clarify meaning.","muted");
+  if(reconcile){
+    const conversation=make("details",null,"conversation");
+    conversation.append(make("summary","Full conversation"),hint,area);
+    root.append(conversation);
+    renderReconciliation(win,item,root);
+  } else {
+    root.append(make("h2","Conversation"),hint,area);
+    const facts=make("section",null,"factlist");
+    facts.append(make("h2","Facts worth retaining"));
+    if(!item.facts.length)facts.append(make("p","Add a fact from a highlighted message, or mark this window reviewed with zero facts.","muted"));
+    item.facts.forEach((fact,j)=>{
+      const card=make("div",null,"card"), bar=make("div",null,"bar");
+      bar.append(make("strong",fact.user+" · Source "+(fact.index+1),"grow"));
+      const remove=make("button","Remove");remove.addEventListener("click",()=>{item.facts.splice(j,1);changed(item);render()});
+      bar.append(remove);card.append(bar);
+      fields(card,"Claim","claim-"+j,fact.claim,value=>{fact.claim=value;changed(item)});
+      fields(card,"Exact supporting quote","quote-"+j,fact.quote,value=>{fact.quote=value;changed(item)});
+      facts.append(card);
+    });
+    root.append(facts);
+  }
+  status();
+}
+function appendSources(container, win, indices) {
+  const sources = indices.map(index => win.rows.find(row => row[0] === index)).filter(Boolean);
+  if (!sources.length) {
+    container.append(make("p", "Source line unavailable. Open the full conversation to check the claim.", "muted"));
+    return;
+  }
+  for (const [index, user, text] of sources) {
+    const eligible=win.eligible.includes(index);
+    const line=make("div",null,eligible?"source-line":"source-line context");
+    line.append(
+      make("div",user+" · Line "+(index+1)+(eligible?"":" · Context only"),"speaker"),
+      make("p",text,"message")
+    );
+    container.append(line);
+  }
+}
+function renderReconciliation(win,item,root){
+  root.append(make("h2","Candidate verdicts"));
+  const groups=new Map();
+  for(const candidate of win.candidates){
+    const indices=win.source_lines?.candidates?.[candidate.id]??[];
+    const index=indices[0];
+    const key=index==null?candidate.id:index;
+    if(!groups.has(key))groups.set(key,{index,claims:[]});
+    groups.get(key).claims.push({candidate,indices});
+  }
+  for(const [n, group] of [...groups.values()].entries()){
+    const card=make("div",null,"card review-card source-group");
+    const proof=make("div",null), extra=make("div",null,"additional-sources");
+    appendSources(proof,win,group.index==null?[]:[group.index]);
+    proof.append(extra);
+    const decision=make("div",null,"decision");
+    const options=make("div",null,"claim-options");
+    options.setAttribute("role","group");
+    options.setAttribute("aria-label","Claims citing this line");
+    const heading=make("div",null,"speaker"), claim=make("p",null,"claim");
+    const select=make("select",null);
+    select.id="verdict-group-"+n;
+    const label=make("label",null);
+    label.htmlFor=select.id;
+    for(const [value,text] of labels)select.add(new Option(text,value));
+
+    let selected=group.claims.find(entry=>!item.verdicts[entry.candidate.id])??group.claims[0];
+    const buttons=new Map();
+    const selectClaim=entry=>{
+      selected=entry;
+      const {candidate,indices}=entry;
+      heading.textContent=candidate.id+" · "+candidate.user;
+      claim.textContent=candidate.claim;
+      select.value=item.verdicts[candidate.id]||"";
+      select.dataset.candidate=candidate.id;
+      label.textContent="Verdict for "+candidate.id;
+      for(const [id,button] of buttons){
+        button.setAttribute("aria-pressed",String(id===candidate.id));
+        button.textContent=id+(item.verdicts[id]?" ✓":"");
+      }
+      extra.replaceChildren();
+      const other=indices.filter(index=>index!==group.index);
+      if(other.length){
+        const more=make("details",null);
+        more.append(make("summary","Other cited lines"));
+        appendSources(more,win,other);
+        extra.append(more);
+      }
+      if(data.evidence_help){
+        const eligibleAlternatives=win.rows.filter(([index,user])=>
+          user===candidate.user && win.eligible.includes(index) && !indices.includes(index)
+        ).map(([index])=>index);
+        if(eligibleAlternatives.length){
+          const more=make("details",null);
+          more.append(make("summary","Other eligible lines from "+candidate.user));
+          appendSources(more,win,eligibleAlternatives);
+          extra.append(more);
+        }
+      }
+    };
+    if(group.claims.length>1){
+      for(const entry of group.claims){
+        const id=entry.candidate.id;
+        const button=make("button",id);
+        button.title=entry.candidate.claim;
+        button.addEventListener("click",()=>selectClaim(entry));
+        buttons.set(id,button);
+        options.append(button);
+      }
+      decision.append(options);
+    }
+    select.addEventListener("change",()=>{
+      item.verdicts[selected.candidate.id]=select.value;
+      changed(item);
+      selectClaim(selected);
+    });
+    decision.append(heading,claim,label,select);
+    selectClaim(selected);
+    card.append(proof,decision);
+    root.append(card);
+  }
+  if (!win.facts.length) return;
+  root.append(make("h2","Reference matches"),
+    make("p","Enter candidate IDs that fully express each reference. Use C01+C02 for partial claims that only cover it together, and commas for alternatives. Leave a reference blank if it was missed.","muted"));
+  for(const [j,fact] of win.facts.entries()){
+    const card=make("div",null,"card review-card"), proof=make("div",null), decision=make("div",null,"decision");
+    proof.append(make("div",fact.user,"speaker"),make("p",fact.claim,"claim"));
+    const index=win.source_lines?.references[j];
+    if (index!=null) appendSources(proof,win,[index]);
+    fields(decision,"Matching candidate IDs","link-"+j,item.links[j]||"",value=>{item.links[j]=value;changed(item)});
+    card.append(proof,decision);
+    root.append(card);
+  }
+}
+function parseLinks(text){return (text||"").split(",").map(group=>group.trim().split(/\s*\+\s*/).filter(Boolean)).filter(group=>group.length)}
+function validate(win,item){
+  if(!reconcile){
+    for(const fact of item.facts){
+      const row=win.rows.find(r=>r[0]===fact.index);
+      if(!row||!win.eligible.includes(fact.index)||fact.user!==row[1]||!fact.claim.trim()||!fact.quote.trim()||!row[2].includes(fact.quote)){
+        return " Each fact needs a claim and an exact quote from its highlighted source.";
+      }
+    }
+  }else{
+    const ids=new Set(win.candidates.map(c=>c.id));
+    const missing=win.candidates.find(c=>!labels.some(([value])=>value&&value===item.verdicts[c.id]));
+    if(missing)return " Choose a verdict for "+missing.id+".";
+    for(const [j,fact] of win.facts.entries()){
+      if(parseLinks(item.links[j]).some(group=>group.some(id=>!ids.has(id)||item.verdicts[id]!=="useful"||win.candidates.find(c=>c.id===id).user!==fact.user))){
+        return " Matches must name suitable candidates about the reference's speaker.";
+      }
+    }
+  }
+  return "";
+}
+$("title").textContent=reconcile?"Kryten claim reconciliation":"Kryten fact annotation";
+$("guide").textContent=reconcile
+  ? (windows.some(win=>win.facts.length)
+    ? "Give every candidate a verdict and link it to any reference fact it covers. Pipeline stages are hidden."
+    : "Give each claim a verdict based on the cited line and conversation. The pipeline decisions are hidden.")
+  : "Record useful facts in each conversation. Candidate answers are hidden.";
+$("rubric").textContent=data.guide;
+if(data.evidence_help){
+  $("evidence-rule").textContent=data.evidence_help;
+  $("evidence-help").hidden=false;
+}
+if(reconcile && data.review_progress?.mode===data.mode){
+  for(const entry of data.review_progress.windows){
+    const win=windows.find(w=>w.w===entry.w && w.fingerprint===entry.fingerprint);
+    if(!win)continue;
+    const item={complete:entry.complete,verdicts:entry.verdicts,links:entry.links};
+    if(!item.complete || !validate(win,item))state.set(win.w,item);
+  }
+}
+for(let i=0;i<windows.length;i++)$("window").add(new Option(String(i+1),String(i)));
+$("window").addEventListener("change",()=>goto(Number($("window").value)));
+$("previous").addEventListener("click",()=>goto(current-1));
+$("next").addEventListener("click",()=>goto(current+1));
+$("finish").addEventListener("click",()=>{
+  const win=windows[current], item=draft(win), error=validate(win,item);
+  $("error").textContent=error;
+  if(!error){item.complete=true;dirty=true;status()}
+});
+$("save").addEventListener("click",()=>{
+  const payload={mode:data.mode,windows:windows.map(win=>{
+    const item=draft(win), identity={w:win.w,fingerprint:win.fingerprint};
+    if(reconcile)return {...identity,complete:item.complete,verdicts:item.verdicts,links:item.links};
+    return {...identity,facts:item.complete?item.facts:null,...(!item.complete&&item.facts.length?{drafts:item.facts}:{})};
+  })};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
+  const link=make("a",null);link.href=url;link.download=reconcile?"kryten-verdicts.json":"kryten-fact-labels.json";
+  link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);dirty=false;status();
+});
+$("load").addEventListener("click",()=>$("file").click());
+$("file").addEventListener("change",async()=>{
+  const file=$("file").files[0];if(!file)return;
+  try {
+    const loaded=JSON.parse(await file.text()), copy=new Map();
+    if(loaded.mode!==data.mode||loaded.windows.length!==windows.length)throw Error();
+    for(const entry of loaded.windows){
+      const win=windows.find(w=>w.w===entry.w);
+      if(!win||win.fingerprint!==entry.fingerprint||copy.has(win.w))throw Error();
+      const item=reconcile?{complete:entry.complete,verdicts:entry.verdicts,links:entry.links}:
+        {complete:Array.isArray(entry.facts),facts:entry.facts??entry.drafts??[]};
+      if(item.complete&&validate(win,item))throw Error();
+      copy.set(entry.w,item);
+    }
+    state.clear();for(const [key,item] of copy)state.set(key,item);dirty=false;render();
+  } catch {$("error").textContent=" This progress file does not match the packet or contains invalid labels."}
+  $("file").value="";
+});
+window.addEventListener("beforeunload",event=>{if(dirty){event.preventDefault();event.returnValue=""}});
+render();
+</script>
+</body>
+</html>

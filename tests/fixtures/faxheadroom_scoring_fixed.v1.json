@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "title": "The Fixed State Fixture (synthetic)",
+  "turns": [
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, invent an advert for a subscription umbrella."
+    },
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, I feel lonely tonight and I would like a little company without jokes."
+    },
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, what is 9 times 9?"
+    }
+  ]
+}

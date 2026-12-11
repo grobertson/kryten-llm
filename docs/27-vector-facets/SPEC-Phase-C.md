@@ -1,0 +1,12 @@
+# Phase C implementation
+
+The Phase C rollout follows the [vector facets PRD](PRD-vector-facets.md). Each step has a synthetic acceptance gate. The running bots and their stores are outside synthetic verification.
+
+| Sortie | Implementation | Acceptance |
+| --- | --- | --- |
+| C1 | Inject an evidence producer into the ordinary chat handler. Resolve source identity from trusted fixtures, enqueue before legacy content deduplication, and publish with stable JetStream IDs. Pin reply context before generation and capture each attempted part. Store reply dispositions beside the observation journal. | Repeat text from distinct sources survives. Redelivery does not apply twice. Control, guest, unverified, and muted inputs stay outside the journal. Prompts, triggers, and legacy memory calls match the baseline in shadow mode. Partial dispatch remains inspectable. |
+| C2 | Store relationship axes per bot, room, and user. Update weighted, decayed values inside the observation commit. Use a bounded immutable reply-context cache, with legacy fallback on a miss. Keep the sampled revision and selected relationship through the multipart reply. | Independent users and bots stay isolated. Profile activation and erasure invalidate stale scores. Cache expiry and invalidation fall back without I/O on the reply path. |
+| C3 | Fence observation and related evidence by admitted epochs. Persist resumable erasure operations and their per-sink receipts. Verify stores, pending work, caches and restoration handling before routing a live request through the coordinator. | Duplicate requests are safe. An unavailable sink leaves the operation pending. Delayed pre-erasure work and restored data cannot become eligible again. |
+| C4 | Rehearse switching guidance off in a disposable primary/secondary setup. Activate a live primary pilot only after identity, erasure, attributable evidence and latency gates pass. | Demonstrate the tested pilot path and report any gates that still prevent a live run. |
+
+C1 uses dependency injection for the trusted identity source and the transport. A rank or display name alone cannot establish the stable identity or reconnect provenance the journal requires. Synthetic source fixtures supply both. The producer keeps a bounded in-memory queue and records queue overflow and exhausted publishes. The guarantee begins at the JetStream receipt. A crash before receipt can leave a measurable gap in the synthetic run.

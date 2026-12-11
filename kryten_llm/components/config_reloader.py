@@ -10,14 +10,55 @@ Example:
 """
 
 import asyncio
+import copy
+import hashlib
+import hmac
+import json
 import logging
+import os
 import signal
+import stat
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Awaitable, Callable, Optional
+
+from pydantic import BaseModel
 
 from kryten_llm.models.config import LLMConfig
 
 logger = logging.getLogger(__name__)
+_MISSING = object()
+
+
+def _document_fingerprint(document: dict) -> str:
+    payload = json.dumps(
+        document,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _merge_source_document(original: object, current: object, candidate: object) -> object:
+    """Preserve source-only comments and secret placeholders while applying model changes."""
+    if isinstance(current, dict) and isinstance(candidate, dict):
+        result = copy.deepcopy(original) if isinstance(original, dict) else {}
+        for name in current.keys() | candidate.keys():
+            source_value = original.get(name, _MISSING) if isinstance(original, dict) else _MISSING
+            if name in candidate:
+                result[name] = _merge_source_document(
+                    source_value,
+                    current.get(name, _MISSING),
+                    candidate[name],
+                )
+            else:
+                result.pop(name, None)
+        return result
+    if candidate == current:
+        return copy.deepcopy(original) if original is not _MISSING else copy.deepcopy(candidate)
+    return copy.deepcopy(candidate)
 
 
 class ConfigReloader:
@@ -100,6 +141,76 @@ class ConfigReloader:
             # No running event loop
             logger.warning("No running event loop, cannot register SIGHUP handler")
             return False
+
+    def source_document(self) -> dict:
+        """Read the complete source document without applying model defaults."""
+        with self.config_path.open(encoding="utf-8") as source:
+            document = json.load(source)
+        if not isinstance(document, dict):
+            raise ValueError("The source configuration must be a JSON object")
+        return document
+
+    def source_snapshot(self) -> dict:
+        """Return the source document and optimistic-concurrency fingerprint."""
+        document = self.source_document()
+        return {
+            "settings": document,
+            "fingerprint": _document_fingerprint(document),
+            "path": str(self.config_path.resolve()),
+        }
+
+    async def save_config(self, new_config: LLMConfig, expected_fingerprint: str) -> dict:
+        """Atomically persist a fully validated config while preserving source-only data."""
+        async with self._reload_lock:
+            document = self.source_document()
+            fingerprint = _document_fingerprint(document)
+            if not hmac.compare_digest(expected_fingerprint, fingerprint):
+                return {
+                    "success": False,
+                    "code": "conflict",
+                    "error": "The source config changed. Refresh before saving.",
+                }
+
+            current_model = self.current_config or LLMConfig.model_validate(document)
+            current = BaseModel.model_dump(current_model, mode="json")
+            candidate = BaseModel.model_dump(new_config, mode="json")
+            merged = _merge_source_document(document, current, candidate)
+            if not isinstance(merged, dict):
+                raise ValueError("The merged source configuration is invalid")
+            validated = LLMConfig.model_validate(merged)
+            valid, errors = validated.validate_config()
+            if not valid:
+                raise ValueError("Configuration validation failed: " + "; ".join(errors))
+
+            self.config_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary_name = ""
+            try:
+                with NamedTemporaryFile(
+                    "w",
+                    encoding="utf-8",
+                    dir=self.config_path.parent,
+                    prefix=f".{self.config_path.name}.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as temporary:
+                    temporary_name = temporary.name
+                    json.dump(merged, temporary, ensure_ascii=False, indent=2, allow_nan=False)
+                    temporary.write("\n")
+                    temporary.flush()
+                    os.fsync(temporary.fileno())
+                existing_mode = stat.S_IMODE(self.config_path.stat().st_mode)
+                os.chmod(temporary_name, existing_mode)
+                os.replace(temporary_name, self.config_path)
+            finally:
+                if temporary_name:
+                    Path(temporary_name).unlink(missing_ok=True)
+
+            logger.info("Configuration source saved atomically: %s", self.config_path)
+            return {
+                "success": True,
+                "fingerprint": _document_fingerprint(merged),
+                "path": str(self.config_path.resolve()),
+            }
 
     async def reload_config(self) -> dict:
         """Reload configuration from file.

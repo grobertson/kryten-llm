@@ -91,6 +91,21 @@ class TestPromptBuilder:
 
         assert prompt == ""
 
+    def test_direct_mention_survives_without_chat_history(self, llm_config: LLMConfig):
+        llm_config.context.context_window_chars = 1000
+        builder = PromptBuilder(llm_config)
+        message = "Please reply with the two words signal received."
+        prompt = builder.build_user_prompt(
+            "fixture-viewer",
+            message,
+            context={"channel_users": 13, "user_memory": "m" * 2000},
+            trigger_result={"trigger_type": "mention", "trigger_name": "cynthia"},
+        )
+
+        assert prompt.startswith(f"Latest message addressed to you\nfixture-viewer: {message}")
+        assert "Number of users online: 13" in prompt
+        assert len(prompt) <= 1000
+
     def test_build_user_prompt_message_via_chat_history(self, llm_config: LLMConfig):
         """Message content is preserved when supplied as chat history."""
         builder = PromptBuilder(llm_config)
@@ -471,3 +486,35 @@ class TestPromptBuilderPhase3ContextInjection:
         assert "\n\nCurrent conversation. Be natural, engaging, and relevant:" in prompt
         # No triple newlines
         assert "\n\n\n" not in prompt
+
+
+@pytest.mark.parametrize("mode", ["template", "profile", "fallback"])
+def test_media_honesty_survives_every_persona_path(llm_config, monkeypatch, mode):
+    from kryten_llm.components.prompt_builder import MEDIA_GROUNDING_RULES
+
+    builder = PromptBuilder(llm_config)
+    if mode == "fallback":
+
+        def unavailable(*args, **kwargs):
+            raise RuntimeError("template unavailable")
+
+        monkeypatch.setattr(builder.env, "get_template", unavailable)
+    prompt = builder.build_system_prompt(
+        persona_override="A warm television host." if mode == "profile" else ""
+    )
+    assert MEDIA_GROUNDING_RULES in prompt
+    assert "cannot see or hear" in prompt
+    assert "leading questions are not verified film evidence" in prompt
+
+
+def test_missing_movie_title_is_explicit(llm_config):
+    builder = PromptBuilder(llm_config)
+    prompt = builder.build_user_prompt(
+        "fixture-viewer",
+        "What is playing?",
+        context={"current_video": {"title": "", "duration": 5400}},
+        trigger_result={"trigger_type": "mention", "trigger_name": "fixture"},
+    )
+    assert "Current title unavailable" in prompt
+    assert "Currently playing:" not in prompt
+    assert "What is playing?" in prompt

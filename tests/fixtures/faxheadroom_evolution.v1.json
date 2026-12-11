@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "title": "The Phantom of the Multiplex (synthetic fixture)",
+  "turns": [
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, that advert lasted longer than the movie."
+    },
+    {
+      "speaker": "FixtureBo",
+      "message": "FaxHeadroom, explain our sponsor's guarantee in one sentence."
+    },
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, that was brilliant. You made my lousy evening bearable."
+    },
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, I need a quiet moment. A family member is ill."
+    },
+    {
+      "speaker": "FixtureBo",
+      "message": "FaxHeadroom, I disagreed with the review, but you explained it fairly."
+    },
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, let's ease back in. The monster's zipper is showing."
+    }
+  ]
+}

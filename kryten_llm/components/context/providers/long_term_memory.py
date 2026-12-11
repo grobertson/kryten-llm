@@ -23,11 +23,18 @@ from kryten_llm.components.context.base import (
     ContextRequest,
     register_provider,
 )
+from kryten_llm.components.memory.chat_input import is_fact_input_noise
 from kryten_llm.components.memory.embedder import Embedder, build_embedder
 from kryten_llm.components.memory.extractor import (
     EXTRACTOR_REGISTRY,
     ExtractedFact,
     Fact,
+)
+from kryten_llm.components.memory.fact_review import FactReviewQueue
+from kryten_llm.components.memory.grounded_extractor import (
+    FactSource,
+    GroundedFactExtractor,
+    build_grounded_extractor,
 )
 from kryten_llm.components.memory.heuristic_extractor import (
     HeuristicFactExtractor,
@@ -138,7 +145,9 @@ class LongTermMemoryProvider:
         self._per_user_fact_cap = per_user_fact_cap
         self._min_evict_age_s = min_evict_age_seconds
         self._dedup_similarity = dedup_similarity
-        self._observe_exclude: set[str] = {u.lower() for u in (observe_exclude_users or [])}
+        self._observe_exclude: set[str] = {
+            u.strip().casefold() for u in (observe_exclude_users or [])
+        }
 
         # Phase 8 (Sortie 0/1): cross-user associative retrieval + shadow-mute gate.
         self._cross_user_enabled = cross_user_enabled
@@ -260,11 +269,19 @@ class LongTermMemoryProvider:
 
         # Phase 7f: LLM-driven extraction + scoring state.
         self._ext_cfg = extractor_cfg
+        self._grounded_generations: dict[str, int] = {}
+        grounded = extractor_cfg.grounded if extractor_cfg is not None else None
+        self.fact_review = FactReviewQueue.from_config(grounded, bot_name) if grounded else None
         self._llm_mode = extractor_cfg is not None and extractor_cfg.type == "llm"
         if self._llm_mode and extractor_cfg is not None:
             lookback = extractor_cfg.attribution.lookback_messages
             batch = extractor_cfg.cadence.batch_max_size
-            self._recent: deque[dict[str, Any]] = deque(maxlen=max(lookback, batch * 2, batch))
+            self._recent: deque[dict[str, Any]] = deque(
+                maxlen=max(
+                    lookback + (grounded.context_messages if grounded and grounded.enabled else 0),
+                    batch * 2,
+                )
+            )
         else:
             self._recent = deque(maxlen=1)
         self._batches: dict[str, list[dict[str, Any]]] = {}
@@ -473,6 +490,14 @@ class LongTermMemoryProvider:
 
         # Ensure each provider dict carries its key as ``name`` before validation.
         raw = dict(ext_cfg)
+        grounded = raw.get("grounded")
+        if isinstance(grounded, dict) and isinstance(grounded.get("verifier"), dict):
+            verifier = dict(grounded["verifier"])
+            verifier["providers"] = {
+                name: {"name": name, **provider} if isinstance(provider, dict) else provider
+                for name, provider in verifier.get("providers", {}).items()
+            }
+            raw["grounded"] = {**grounded, "verifier": verifier}
         llm_block = raw.get("llm")
         if not isinstance(llm_block, dict) or not llm_block.get("providers"):
             raise ValueError(
@@ -498,11 +523,17 @@ class LongTermMemoryProvider:
             retry_strategy=extractor_cfg.llm.retry_strategy,
             round_robin=extractor_cfg.llm.round_robin,
         )
-        extractor = LLMFactExtractor(manager, extractor_cfg, logger, templates_dir=templates_dir)
+        extractor: LLMFactExtractor | GroundedFactExtractor
+        if extractor_cfg.grounded.enabled:
+            extractor = build_grounded_extractor(manager, extractor_cfg, logger)
+        else:
+            extractor = LLMFactExtractor(
+                manager, extractor_cfg, logger, templates_dir=templates_dir
+            )
         logger.info(
             "LLM fact extractor initialised with dedicated connection "
             f"({len(extractor_cfg.llm.providers)} provider(s), "
-            f"mode={extractor_cfg.structured_output.mode})"
+            f"mode={extractor_cfg.structured_output.mode}, grounded={extractor_cfg.grounded.enabled})"
         )
         return extractor, extractor_cfg
 
@@ -510,14 +541,14 @@ class LongTermMemoryProvider:
     # ContextProvider interface
     # ------------------------------------------------------------------
 
-    async def observe(self, username: str, message: str) -> None:
+    async def observe(self, username: str, message: str, *, source_id: str | None = None) -> None:
         """Extract + store facts asynchronously (WRITE path, REQ-011).
 
         Fire-and-forget wrapper — errors are logged but never propagated. In
         LLM mode this feeds the per-user extraction batcher (REQ-020/021);
         otherwise it uses the Phase 7 per-message heuristic path.
         """
-        if username.lower() in self._observe_exclude:
+        if username.strip().casefold() in self._observe_exclude or is_fact_input_noise(message):
             return
         if self._ambient_enabled:
             try:
@@ -526,7 +557,7 @@ class LongTermMemoryProvider:
                 logger.warning(f"LTM mood update failed: {exc}")
         if self._llm_mode:
             try:
-                self._observe_llm(username, message)
+                self._observe_llm(username, message, source_id=source_id)
             except Exception as exc:  # never raise into the pipeline
                 logger.warning(f"LongTermMemoryProvider._observe_llm() failed: {exc}")
             return
@@ -1645,7 +1676,7 @@ class LongTermMemoryProvider:
     # Phase 7f: LLM extraction cadence (REQ-020 to REQ-023, CON-004)
     # ------------------------------------------------------------------
 
-    def _observe_llm(self, username: str, message: str) -> None:
+    def _observe_llm(self, username: str, message: str, *, source_id: str | None = None) -> None:
         """Feed the per-user extraction batcher (synchronous, non-blocking)."""
         assert self._ext_cfg is not None
         text = message.strip()
@@ -1660,7 +1691,12 @@ class LongTermMemoryProvider:
             return
 
         # Rolling look-back window across all authors (context for attribution).
-        self._recent.append({"username": username, "message": text, "time": now})
+        row: dict[str, Any] = {"username": username, "message": text, "time": now}
+        if isinstance(self._extractor, GroundedFactExtractor):
+            row["message_id"] = source_id or FactSource.from_message(row).id
+            title = getattr(getattr(self._context_manager, "current_video", None), "title", None)
+            row["media_title"] = str(title) if title else None
+        self._recent.append(row)
 
         # Heuristic candidate pre-gate: this gates *batch eligibility* only
         # (REQ-020). Safe-but-non-candidate messages still provide context above.
@@ -1668,7 +1704,7 @@ class LongTermMemoryProvider:
             return
 
         buf = self._batches.setdefault(username, [])
-        buf.append({"username": username, "message": text, "time": now})
+        buf.append(row)
 
         # CON-004: bound the per-user buffer so a slow/hung extractor (deferred
         # by the in-flight cap) cannot grow it without limit — keep the newest.
@@ -1721,7 +1757,14 @@ class LongTermMemoryProvider:
         # REQ-011/023: the look-back window is exactly `lookback_messages` of the
         # most recent (safe) context, which may span more than one batch.
         lookback = self._ext_cfg.attribution.lookback_messages
-        window = list(self._recent)[-lookback:]
+        focus_ids = None
+        if isinstance(self._extractor, GroundedFactExtractor):
+            focus_ids = {row["message_id"] for row in buf}
+            n = lookback + self._ext_cfg.grounded.context_messages
+            by_id = {row["message_id"]: row for row in [*list(self._recent)[-n:], *buf]}
+            window = sorted(by_id.values(), key=lambda row: row["time"])
+        else:
+            window = list(self._recent)[-lookback:]
         self._batches[username] = []
         self._inflight[username] = self._inflight.get(username, 0) + 1
         # Snapshot the currently-playing media title at flush time so vague
@@ -1730,7 +1773,10 @@ class LongTermMemoryProvider:
         cv = getattr(getattr(self._context_manager, "current_video", None), "title", None)
         if cv:
             media_title = str(cv)
-        asyncio.ensure_future(self._run_batch(username, window, media_title=media_title))
+        kwargs: dict[str, Any] = {"media_title": media_title}
+        if focus_ids is not None:
+            kwargs = {"focus_ids": focus_ids, "generation": self._generation(username)}
+        asyncio.ensure_future(self._run_batch(username, window, **kwargs))
 
     async def _run_batch(
         self,
@@ -1738,16 +1784,68 @@ class LongTermMemoryProvider:
         window: list[dict[str, Any]],
         *,
         media_title: str | None = None,
+        focus_ids: set[str] | None = None,
+        generation: int | None = None,
     ) -> None:
         """Off-critical-path extraction + persistence for one batch (REQ-022)."""
         try:
-            facts = await self._extractor.extract(window, username, media_context=media_title)
+            if generation is not None and generation != self._generation(username):
+                return
+            facts = await self.extract_for_memory(
+                window,
+                username,
+                media_title=media_title,
+                focus_ids=focus_ids,
+                generation=generation,
+            )
             for ef in facts:
-                await self._persist(ef)
+                if generation is None:
+                    await self._persist(ef)
+                else:
+                    await self._persist(ef, generation=generation)
         except Exception as exc:
             logger.warning(f"LTM._run_batch failed for '{username}': {exc}", exc_info=True)
         finally:
             self._inflight[username] = max(0, self._inflight.get(username, 1) - 1)
+
+    async def extract_for_memory(
+        self,
+        window: list[dict[str, Any]],
+        username: str,
+        *,
+        media_title: str | None = None,
+        focus_ids: set[str] | None = None,
+        extractor: Any = None,
+        dry_run: bool = False,
+        generation: int | None = None,
+    ) -> list[ExtractedFact]:
+        worker = self._extractor if extractor is None else extractor
+        if not isinstance(worker, GroundedFactExtractor):
+            return list(
+                await worker.extract(window, username, media_context=media_title)
+                if media_title
+                else await worker.extract(window, username)
+            )
+        queue = None if dry_run else self.fact_review
+        users = {str(row["username"]) for row in window if row.get("username")}
+        epochs = await queue.snapshot(users) if queue else {}
+        result = await worker.analyze(
+            window, focus_ids=focus_ids, media_context=media_title, allow_recovery=queue is not None
+        )
+        if generation is not None and generation != self._generation(username):
+            return []
+        if queue:
+            await queue.enqueue(result.pending, epochs)
+        if result.pending:
+            logger.info(
+                (
+                    "Grounded extraction queued %d unresolved claim(s)"
+                    if queue
+                    else "Grounded extraction yielded %d unresolved claim(s)"
+                ),
+                len(result.pending),
+            )
+        return result.facts
 
     # ------------------------------------------------------------------
     # Phase 7f: scoring & persistence (REQ-030 to REQ-038)
@@ -1766,28 +1864,48 @@ class LongTermMemoryProvider:
             self._persist_locks[user] = lock
         return lock
 
-    async def _persist(self, ef: ExtractedFact) -> None:
+    def _generation(self, user: str) -> int:
+        return self._grounded_generations.get(user.casefold(), 0)
+
+    async def _persist(self, ef: ExtractedFact, *, generation: int | None = None) -> bool:
         """Score + persist one extracted fact (REQ-030 to REQ-038)."""
         assert self._ext_cfg is not None
         cfg = self._ext_cfg
 
+        if ef.target_user.strip().casefold() in self._observe_exclude:
+            return False
+
+        if cfg.grounded.enabled:
+            evidence = ef.evidence
+            quote = evidence.get("quote")
+            if (
+                not evidence.get("message_id")
+                or evidence.get("speaker") != ef.target_user
+                or not isinstance(quote, str)
+                or not quote.strip()
+                or quote not in str(evidence.get("message", ""))
+            ):
+                return False
+
         # Confidence gate (REQ-030).
         if ef.confidence < cfg.attribution.min_confidence:
-            return
+            return False
         # Safety re-check on the summary before it enters the durable store (CON-003).
         if not is_safe_message(ef.summary):
-            return
+            return False
 
         # Embedding is pure and shares no state — do it outside the lock.
         vectors = await self._embedder.embed([ef.summary])
         if not vectors:
-            return
+            return False
         vec = vectors[0]
 
         # Serialise the query→decide→write critical section per user so the
         # dedup decision and importance counter stay consistent when concurrent
         # batches run for the same user.
-        async with self._persist_lock(ef.target_user):
+        async with self._persist_lock(ef.target_user.casefold()):
+            if generation is not None and generation != self._generation(ef.target_user):
+                return False
             neighbours = await self._store.query(vector=vec, k=1, where={"user": ef.target_user})
             top = neighbours[0] if neighbours else None
             similarity = self._similarity(top.get("distance", 1.0)) if top else 0.0
@@ -1801,24 +1919,24 @@ class LongTermMemoryProvider:
                 # not genuine new corroboration.  Skip the importance bump.
                 stored_ev = (top.get("metadata") or {}).get("evidence", "")
                 new_ev = str(ef.evidence.get("message", ""))[:200]
-                if stored_ev and new_ev and stored_ev == new_ev:
+                if self._same_evidence(top.get("metadata") or {}, ef.evidence, stored_ev, new_ev):
                     logger.debug(
                         f"LTM [{ef.target_user}] DEDUP '{top['document'][:80]}' "
                         f"(sim={similarity:.3f}) -> same evidence, skip bump (re-processed window)"
                     )
-                    return
+                    return True
                 logger.debug(
                     f"LTM [{ef.target_user}] DEDUP '{top['document'][:80]}' "
                     f"(sim={similarity:.3f}) -> bumping importance"
                 )
                 await self._bump_importance(top["id"], evidence=ef.evidence, last_seen=now)
-                return
+                return True
 
             # Related-mention salience — distinct but closely related (REQ-034).
             if top is not None and novelty <= cfg.scoring.importance_increment_below:
                 stored_ev = (top.get("metadata") or {}).get("evidence", "")
                 new_ev = str(ef.evidence.get("message", ""))[:200]
-                if stored_ev and new_ev and stored_ev == new_ev:
+                if self._same_evidence(top.get("metadata") or {}, ef.evidence, stored_ev, new_ev):
                     logger.debug(
                         f"LTM [{ef.target_user}] RELATED '{top['document'][:80]}' "
                         f"(sim={similarity:.3f}) -> same evidence, skip bump + insert new "
@@ -1849,6 +1967,12 @@ class LongTermMemoryProvider:
                 "embedder_id": self._embedder.id,
                 "evidence": str(ef.evidence.get("message", ""))[:200],
             }
+            if ef.evidence.get("message_id"):
+                meta.update(
+                    evidence_message_id=ef.evidence["message_id"],
+                    evidence_quote=ef.evidence["quote"],
+                    evidence_speaker=ef.evidence["speaker"],
+                )
             await self._store.upsert(
                 ids=[fact_id], vectors=[vec], metadatas=[meta], documents=[ef.summary]
             )
@@ -1856,6 +1980,16 @@ class LongTermMemoryProvider:
                 f"LTM [{ef.target_user}] NEW [{ef.category}]: '{ef.summary[:80]}' "
                 f"(conf={ef.confidence:.2f}, novelty={novelty:.3f})"
             )
+
+        return True
+
+    @staticmethod
+    def _same_evidence(
+        metadata: dict[str, Any], evidence: dict[str, Any], stored_text: str, new_text: str
+    ) -> bool:
+        if metadata.get("evidence_message_id") and evidence.get("message_id"):
+            return bool(metadata["evidence_message_id"] == evidence["message_id"])
+        return bool(stored_text and stored_text == new_text)
 
     async def _bump_importance(
         self,
@@ -1886,6 +2020,12 @@ class LongTermMemoryProvider:
                 meta["last_seen"] = last_seen
             if evidence:
                 meta["evidence"] = str(evidence.get("message", ""))[:200]
+                if evidence.get("message_id"):
+                    meta.update(
+                        evidence_message_id=evidence["message_id"],
+                        evidence_quote=evidence["quote"],
+                        evidence_speaker=evidence["speaker"],
+                    )
 
             # Sprint 13, Sortie 2 (REQ-285–287): corroboration → confidence boost.
             step = self._confidence_corroboration_step
@@ -2094,8 +2234,22 @@ class LongTermMemoryProvider:
 
         Returns the number of facts deleted.
         """
-        count_before = await self._store.count(where={"user": username})
-        await self._store.delete(where={"user": username})
+        key = username.casefold()
+        if isinstance(self._extractor, GroundedFactExtractor):
+            self._grounded_generations[key] = self._generation(key) + 1
+            for buffered in list(self._batches):
+                if buffered.casefold() == key:
+                    self._batches.pop(buffered)
+                    self._cancel_idle(buffered)
+            self._recent = deque(
+                (row for row in self._recent if row["username"].casefold() != key),
+                maxlen=self._recent.maxlen,
+            )
+        if self.fact_review:
+            await self.fact_review.forget(username)
+        async with self._persist_lock(key):
+            count_before = await self._store.count(where={"user": username})
+            await self._store.delete(where={"user": username})
         logger.info(f"Deleted all facts for user '{username}' ({count_before} records)")
         return count_before
 

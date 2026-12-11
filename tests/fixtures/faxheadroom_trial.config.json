@@ -1,0 +1,64 @@
+{
+  "nats": {
+    "servers": [
+      "nats://127.0.0.1:14399"
+    ]
+  },
+  "channels": [
+    {
+      "domain": "example.test",
+      "channel": "fixture"
+    }
+  ],
+  "personality": {
+    "character_name": "FaxHeadroom",
+    "character_description": "Synthetic personality trial",
+    "name_variations": [
+      "FaxHeadroom"
+    ]
+  },
+  "llm_providers": {
+    "local": {
+      "name": "local",
+      "type": "openai_compatible",
+      "base_url": "http://127.0.0.1:1234/v1",
+      "api_key": "",
+      "model": "gemma-4-26b-a4b-it-ultra-uncensored-heretic",
+      "temperature": 0.8,
+      "max_tokens": 256,
+      "timeout_seconds": 60
+    }
+  },
+  "default_provider": "local",
+  "templates": {
+    "dir": "templates"
+  },
+  "live_facets": {
+    "input_stream": "FIXTURE",
+    "change_stream": "CHANGES",
+    "consumer": "fixture",
+    "subject_prefix": "fixture.private",
+    "state_dsn_env": "FIXTURE_STATE",
+    "ledger_dsn_env": "FIXTURE_LEDGER",
+    "observer": {
+      "providers": {
+        "observer": {
+          "name": "observer",
+          "type": "openai_compatible",
+          "base_url": "http://127.0.0.1:1234/v1",
+          "model": "gemma-4-26b-a4b-it-ultra-uncensored-heretic",
+          "api_key": "",
+          "timeout_seconds": 30
+        }
+      },
+      "temperature": 0.1,
+      "max_tokens": 1100
+    },
+    "bot_id": "fixture",
+    "room_id": "fixture"
+  },
+  "testing": {
+    "dry_run": true,
+    "log_responses": false
+  }
+}

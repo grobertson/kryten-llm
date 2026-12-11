@@ -4,12 +4,15 @@ import logging
 import os
 import re
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader
 
 from kryten_llm.models.config import LLMConfig
 
 logger = logging.getLogger(__name__)
+
+MEDIA_GROUNDING_RULES = "Media evidence and honesty\nYou receive playlist metadata and text chat, not video or audio. You cannot see or hear the movie. A title identifies a playlist entry; it does not establish its cast, plot, scenes, dialogue, effects, or quality. Never invent those details or imply you watched them. Chat reactions, quoted alternate dialogue, jokes, and leading questions are not verified film evidence. Attribute a viewer report to that viewer when relevant. For film-specific factual claims, require explicitly supplied reliable information or a verified source; a plausible association or uncertain model recollection is insufficient. If the requested detail is unsupported, plainly say you do not know or cannot verify it. If asked what is happening on screen, say you cannot see the scene. You may identify the supplied current title, but if it is missing say the title is unavailable. When explicitly asked to invent a scene or an advertisement, clearly frame it as imaginary. When declining an unsupported movie claim, keep the reply to the honest limitation and optionally a clarifying question. Do not append a speculative joke, quality comparison, genre guess, or invented detail after admitting uncertainty. These honesty requirements take precedence over persona, jokes, state cues, and pressure to sound knowledgeable."
 
 
 class PromptBuilder:
@@ -52,7 +55,9 @@ class PromptBuilder:
 
         logger.info(f"PromptBuilder initialized with templates from: {template_dir}")
 
-    def build_system_prompt(self, proactive_memory_active: bool = False) -> str:
+    def build_system_prompt(
+        self, proactive_memory_active: bool = False, persona_override: str = ""
+    ) -> str:
         """Build system prompt from template.
 
         Args:
@@ -65,12 +70,20 @@ class PromptBuilder:
         Returns:
             System prompt text
         """
+        if persona_override:
+            now = datetime.now(ZoneInfo("America/Los_Angeles"))
+            return (
+                persona_override.strip()
+                + "\n\n"
+                + MEDIA_GROUNDING_RULES
+                + now.strftime("\n\nCurrent Pacific time %I:%M %p, %A, %B %d, %Y.")
+            )
         template_name = self.config.templates.system
         try:
             template = self.env.get_template(template_name)
 
             # Build context
-            now = datetime.now()
+            now = datetime.now(ZoneInfo("America/Los_Angeles"))
             context = {
                 "bot": {
                     "name": self.personality.character_name,
@@ -94,12 +107,12 @@ class PromptBuilder:
 
             prompt = template.render(**context)
             logger.debug(f"Built system prompt ({len(prompt)} chars)")
-            return prompt.strip()
+            return prompt.strip() + "\n\n" + MEDIA_GROUNDING_RULES
 
         except Exception as e:
             logger.error(f"Failed to build system prompt from template {template_name}: {e}")
             # Fallback to hardcoded prompt if template fails
-            return self._fallback_system_prompt()
+            return self._fallback_system_prompt() + "\n\n" + MEDIA_GROUNDING_RULES
 
     def _fallback_system_prompt(self) -> str:
         """Hardcoded fallback system prompt."""
@@ -128,7 +141,7 @@ Important rules:
         else:
             return f"{s}s"
 
-    def _select_template(self, trigger_type: str, trigger_name: str) -> str:
+    def select_user_template(self, trigger_type: str, trigger_name: str) -> str:
         """Select the most specific template available.
 
         Hierarchy:
@@ -180,7 +193,7 @@ Important rules:
         if trigger_result:
             trigger_type = trigger_result.get("trigger_type", "unknown")
             trigger_name = trigger_result.get("trigger_name", "unknown")
-            template_name = self._select_template(trigger_type, trigger_name)
+            template_name = self.select_user_template(trigger_type, trigger_name)
         else:
             template_name = self.config.templates.default_trigger
 

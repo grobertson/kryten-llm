@@ -90,6 +90,10 @@ class SpamDetector:
     def last_offense(self):
         return self._last_offense
 
+    def reload_config(self, config: SpamDetectionConfig) -> None:
+        """Apply new policy without clearing active penalties or histories."""
+        self.config = config
+
     def check_spam(
         self, username: str, message: str, user_rank: int, mention_count: int = 0
     ) -> SpamCheckResult:

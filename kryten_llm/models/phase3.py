@@ -1,6 +1,6 @@
 """Phase 3 data models for multi-provider LLM and context management."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import List, Optional
 
@@ -56,6 +56,19 @@ class LLMRequest:
     provider_list: Optional[List[str]] = None
     """Explicit provider priority list from tier routing (REQ-315).
     When set, bypasses preferred_provider and default_provider_priority."""
+    reasoning_effort: Optional[str] = None
+    """Override the selected provider's reasoning effort; None inherits its setting."""
+    top_p: Optional[float] = None
+    top_k: Optional[int] = None
+    min_p: Optional[float] = None
+    presence_penalty: Optional[float] = None
+    frequency_penalty: Optional[float] = None
+    repeat_penalty: Optional[float] = None
+    seed: Optional[int] = None
+    messages: Optional[List[dict]] = None
+    """Explicit reconstructed roles. Fresh context is supplied once, not saved as dialogue."""
+    tools: Optional[List[dict]] = None
+    tool_choice: Optional[str] = None
 
 
 @dataclass
@@ -72,3 +85,12 @@ class LLMResponse:
     prompt_tokens: Optional[int] = None
     completion_tokens: Optional[int] = None
     response_time: float = 0.0
+    finish_reason: Optional[str] = None
+    reasoning_tokens: Optional[int] = None
+    request_parameters: dict = field(default_factory=dict)
+    """Actual generation fields sent on the successful attempt; excludes prompts and headers."""
+    api_mode: Optional[str] = None
+    """Actual endpoint used by the successful provider."""
+    tool_calls: List[dict] = field(default_factory=list)
+    request_messages: List[dict] = field(default_factory=list)
+    tool_evidence: List[dict] = field(default_factory=list)

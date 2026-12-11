@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import aiohttp
 import pytest
 
-from kryten_llm.components.llm_manager import LLMManager
+from kryten_llm.components.llm_manager import LLMManager, _split_reasoning
 from kryten_llm.models.config import LLMConfig, LLMProvider
 from kryten_llm.models.phase3 import LLMRequest, LLMResponse
 
@@ -309,6 +309,56 @@ class TestLLMManagerPhase3:
 
             assert response.content == "Success on retry"
             assert call_count == 2  # Failed once, succeeded on second try
+
+    def test_split_reasoning_from_public_response(self):
+        public, reasoning = _split_reasoning(
+            "before<think>first</think>middle<think>second</think>after"
+        )
+
+        assert public == "beforemiddleafter"
+        assert reasoning == ["first", "second"]
+        assert _split_reasoning("<think>unfinished") == ("", ["unfinished"])
+        assert _split_reasoning("stray</think>answer") == ("answer", ["stray"])
+
+    @pytest.mark.asyncio
+    async def test_call_openai_provider_logs_and_removes_reasoning(
+        self, llm_config: LLMConfig, caplog: pytest.LogCaptureFixture
+    ):
+        manager = LLMManager(llm_config)
+        provider = next(iter(manager.providers.values()))
+        request = LLMRequest(system_prompt="System", user_prompt="User")
+        response_payload = {
+            "choices": [
+                {
+                    "message": {
+                        "content": "<think>tagged trace</think>Public answer",
+                        "reasoning_content": "native trace",
+                    }
+                }
+            ],
+            "usage": {"total_tokens": 12},
+        }
+
+        mock_response = AsyncMock()
+        mock_response.status = 200
+        mock_response.json = AsyncMock(return_value=response_payload)
+        mock_post_ctx = AsyncMock()
+        mock_post_ctx.__aenter__ = AsyncMock(return_value=mock_response)
+        mock_post_ctx.__aexit__ = AsyncMock(return_value=None)
+        mock_session = AsyncMock()
+        mock_session.post = Mock(return_value=mock_post_ctx)
+        mock_session.__aenter__ = AsyncMock(return_value=mock_session)
+        mock_session.__aexit__ = AsyncMock(return_value=None)
+
+        caplog.set_level("INFO", logger="kryten_llm.components.llm_manager")
+        with patch("aiohttp.ClientSession", return_value=mock_session):
+            response = await manager._call_openai_provider(provider, provider.name, request)
+
+        assert response.content == "Public answer"
+        assert "tagged trace" in caplog.text
+        assert "native trace" in caplog.text
+        assert "tagged trace" not in response.content
+        assert "native trace" not in response.content
 
     @pytest.mark.asyncio
     @pytest.mark.skip(

@@ -111,7 +111,7 @@ class ContextManager:
             self.next_video = None
             return
         try:
-            bucket = await self._kryten_client.get_or_create_kv_bucket(self._playlist_bucket_name())
+            bucket = await self._kryten_client.get_kv_store(self._playlist_bucket_name())
             current = await kv_get(bucket, "current", default=None, parse_json=True, logger=logger)
             playlist_items = await kv_get(
                 bucket, "items", default=None, parse_json=True, logger=logger
@@ -162,8 +162,8 @@ class ContextManager:
 
             logger.debug(f"Loading current media from KV bucket: {bucket_name}")
 
-            # Get or create current media bucket (ensure it exists)
-            bucket = await kryten_client.get_or_create_kv_bucket(bucket_name)
+            # Bind read-only to the playlist owned by Kryten-Robot.
+            bucket = await kryten_client.get_kv_store(bucket_name)
             current = await kv_get(bucket, "current", default=None, parse_json=True, logger=logger)
 
             # Fetch the full playlist array. Kryten-Robot stores the complete
@@ -497,6 +497,14 @@ class ContextManager:
         """
         self.chat_history.clear()
         logger.info("Chat history buffer cleared")
+
+    def reload_config(self, config: LLMConfig) -> None:
+        """Apply context settings while preserving buffered state."""
+        self.chat_history = deque(
+            self.chat_history,
+            maxlen=config.context.chat_history_size,
+        )
+        self.config = config
 
     def get_stats(self) -> Dict[str, Any]:
         """Get context manager statistics.

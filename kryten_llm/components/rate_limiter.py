@@ -216,6 +216,11 @@ class RateLimiter:
             f"(trigger: {trigger_result.trigger_type}/{trigger_result.trigger_name})"
         )
 
+    def reload_config(self, config: LLMConfig) -> None:
+        """Apply new limits without clearing active counters or cooldowns."""
+        self.config = config
+        self.rate_limits = config.rate_limits
+
     def _is_admin(self, rank: int) -> bool:
         """Check if user is admin/moderator.
 

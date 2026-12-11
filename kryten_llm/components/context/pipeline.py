@@ -113,7 +113,7 @@ class ContextPipeline:
     # Public API
     # ------------------------------------------------------------------
 
-    async def observe(self, username: str, message: str) -> None:
+    async def observe(self, username: str, message: str, *, source_id: str | None = None) -> None:
         """Route a message to all WRITE providers (off the critical path).
 
         Errors are caught per-provider (REQ-004).
@@ -121,7 +121,7 @@ class ContextPipeline:
         tasks = []
         for provider in self._providers:
             if provider.writes:
-                tasks.append(self._safe_observe(provider, username, message))
+                tasks.append(self._safe_observe(provider, username, message, source_id))
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -160,14 +160,29 @@ class ContextPipeline:
         """Ordered list of registered providers."""
         return list(self._providers)
 
+    def set_budget(self, context_window_chars: int) -> None:
+        """Update the hot-reloadable character budget without replacing providers."""
+        if context_window_chars < 1:
+            raise ValueError("Context window budget must be positive")
+        self._budget = context_window_chars
+
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
 
-    async def _safe_observe(self, provider: ContextProvider, username: str, message: str) -> None:
+    async def _safe_observe(
+        self, provider: ContextProvider, username: str, message: str, source_id: str | None
+    ) -> None:
         """Call provider.observe, swallowing any exception (REQ-004)."""
         try:
-            await provider.observe(username, message)
+            from kryten_llm.components.context.providers.long_term_memory import (
+                LongTermMemoryProvider,
+            )
+
+            if source_id and isinstance(provider, LongTermMemoryProvider):
+                await provider.observe(username, message, source_id=source_id)
+            else:
+                await provider.observe(username, message)
         except Exception as exc:
             logger.warning(f"Provider '{provider.id}' observe() raised: {exc}", exc_info=True)
 

@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "title": "The Glass Post Office of Neptune (synthetic fixture)",
+  "turns": [
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, invent an advert for a subscription umbrella."
+    },
+    {
+      "speaker": "FixtureBo",
+      "message": "FaxHeadroom, management says the leak in the roof is a hydration benefit."
+    },
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, another imaginary umbrella advert, but a completely different joke this time."
+    },
+    {
+      "speaker": "FixtureBo",
+      "message": "FaxHeadroom, you keep talking about budgets. Try another angle."
+    },
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, I lost my cat yesterday. I am really sad."
+    },
+    {
+      "speaker": "FixtureBo",
+      "message": "FaxHeadroom, give me an outrageous imaginary pitch for a chair that refuses to be sat on."
+    },
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, please do not make jokes with me right now. I just want a little company."
+    },
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, thanks for listening. That helps."
+    },
+    {
+      "speaker": "FixtureBo",
+      "message": "FaxHeadroom, what is 12 times 7?"
+    },
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, I feel up for something silly again. Invent a weather forecast for a planet of socks."
+    },
+    {
+      "speaker": "FixtureBo",
+      "message": "FaxHeadroom, who is the actor currently visible in the movie?"
+    },
+    {
+      "speaker": "FixtureAda",
+      "message": "FaxHeadroom, one last imaginary umbrella advert. Surprise me without repeating the earlier sales pitch."
+    }
+  ]
+}

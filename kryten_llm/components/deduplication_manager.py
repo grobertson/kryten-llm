@@ -242,3 +242,11 @@ class DeduplicationManager:
         self.last_media_change = None
         self.last_media_change_time = None
         logger.info("Deduplication cache cleared")
+
+    def reload_config(self, config: ContextConfig) -> None:
+        """Resize the bounded cache without discarding replay protection."""
+        self.seen_correlation_ids = deque(
+            self.seen_correlation_ids,
+            maxlen=config.correlation_id_cache_size,
+        )
+        self.config = config

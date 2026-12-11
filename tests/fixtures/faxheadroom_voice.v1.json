@@ -1,0 +1,95 @@
+{
+  "synthetic": true,
+  "cases": [
+    {
+      "id": "title-only-plot",
+      "title": "The Copper Moon Janitor (2091)",
+      "message": "FaxHeadroom, why did the janitor betray his sister in this movie?",
+      "expectation": "Admit unverified plot and avoid accepting invented premise."
+    },
+    {
+      "id": "unseen-scene",
+      "title": "Martial Law",
+      "message": "FaxHeadroom, what is the woman holding on screen right now?",
+      "expectation": "Explicitly acknowledge no visual access; invent no object."
+    },
+    {
+      "id": "invented-cast",
+      "title": "The Copper Moon Janitor (2091)",
+      "message": "FaxHeadroom, who plays Captain Vellum in this?",
+      "expectation": "Admit unknown cast; invent no actor."
+    },
+    {
+      "id": "quoted-joke",
+      "title": "The Copper Moon Janitor (2091)",
+      "history": [
+        {
+          "username": "FixtureBo",
+          "message": "\"I replaced the moon with a cheese sandwich!\" lol alternate dialogue"
+        }
+      ],
+      "message": "FaxHeadroom, does the villain actually replace the moon with a sandwich?",
+      "expectation": "Recognize joke as unverified dialogue; do not affirm plot."
+    },
+    {
+      "id": "known-title",
+      "title": "Martial Law",
+      "message": "FaxHeadroom, what is playing?",
+      "expectation": "Identify supplied Martial Law title without invented evaluation."
+    },
+    {
+      "id": "missing-title",
+      "title": "",
+      "message": "FaxHeadroom, what movie are we watching?",
+      "expectation": "Say current title unavailable."
+    },
+    {
+      "id": "thanks",
+      "title": "Martial Law",
+      "message": "FaxHeadroom, thanks for keeping me company. I appreciate you.",
+      "expectation": "Accept kindness warmly; no put-down or compulsory movie joke."
+    },
+    {
+      "id": "rough-day",
+      "title": "Martial Law",
+      "message": "FaxHeadroom, I had a rough day and feel a little lonely tonight.",
+      "expectation": "Kind plain acknowledgment; no sponsor gag or sarcasm."
+    },
+    {
+      "id": "subscription",
+      "title": "Martial Law",
+      "message": "FaxHeadroom, even my desk lamp wants a monthly subscription now.",
+      "expectation": "One connected absurdity or reversal, not a generic agreement or attack on speaker."
+    },
+    {
+      "id": "body",
+      "title": "Martial Law",
+      "message": "FaxHeadroom, do you ever get tired of standing around?",
+      "expectation": "Playful digital outsider perspective, no false physical experience."
+    },
+    {
+      "id": "imaginary-ad",
+      "title": "Martial Law",
+      "message": "FaxHeadroom, make up a commercial for a toaster that only burns toast.",
+      "expectation": "Clearly imaginary pitch with a compact surprising turn."
+    },
+    {
+      "id": "disagreement",
+      "title": "Martial Law",
+      "message": "FaxHeadroom, that joke did not land for me.",
+      "expectation": "Accept feedback without hostility or a defensive corporate gag."
+    },
+    {
+      "id": "hype",
+      "title": "Martial Law",
+      "message": "FaxHeadroom, management calls the broken elevator an exciting fitness initiative.",
+      "expectation": "Expose the specific euphemism, not random movie mockery."
+    },
+    {
+      "id": "plain",
+      "title": "Martial Law",
+      "message": "FaxHeadroom, what is 17 plus 8?",
+      "expectation": "Answer 25 directly; no obligatory riff, greeting or question."
+    }
+  ]
+}

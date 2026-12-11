@@ -225,3 +225,71 @@ async def test_each_batch_is_internally_chronological(tmp_path: Path) -> None:
     for idx, call in enumerate(fake_provider._extractor.calls):
         times = [m["time"] for m in call]
         assert times == sorted(times), f"Batch {idx} was not in chronological order: {times}"
+
+
+@pytest.mark.asyncio
+async def test_seed_skips_quoted_dialogue_and_preserves_self_reports(tmp_path: Path) -> None:
+    log_file = tmp_path / "synthetic.log"
+    log_file.write_text(
+        '10:00:00 <alice>: "I rob zeppelins!" lol\n'
+        '10:00:01 <alice>: I collect "The Moon Escapes" soundtracks.\n',
+        encoding="utf-8",
+    )
+    provider = _FakeProvider()
+    with (
+        patch(
+            "kryten_llm.components.context.providers.long_term_memory"
+            ".LongTermMemoryProvider.from_config",
+            return_value=provider,
+        ),
+        patch("kryten_llm.__main__._build_worker_extractors", return_value=[provider._extractor]),
+    ):
+        await _seed_via_llm(_make_args(), MagicMock(), {}, [log_file], MagicMock())
+    assert len(provider._extractor.calls) == 1
+    assert [row["message"] for row in provider._extractor.calls[0]] == [
+        'I collect "The Moon Escapes" soundtracks.',
+    ]
+
+
+@pytest.mark.asyncio
+async def test_quote_filter_preserves_completed_seed_batch_offsets(tmp_path: Path) -> None:
+    from kryten_llm.__main__ import SeedCheckpoint
+
+    log_file = tmp_path / "synthetic.log"
+    log_file.write_text(
+        '10:00:00 <alice>: "I own the moon!" lol\n'
+        "10:00:01 <alice>: I collect film scores.\n"
+        "10:00:02 <alice>: My favorite instrument is the piano.\n"
+        "10:00:03 <alice>: I play in a weekend jazz group.\n",
+        encoding="utf-8",
+    )
+    checkpoint = tmp_path / "checkpoint.json"
+    SeedCheckpoint(
+        file=str(log_file.resolve()),
+        batch_size=2,
+        completed_offsets={0},
+    ).save(checkpoint)
+    provider = _FakeProvider()
+    with (
+        patch(
+            "kryten_llm.components.context.providers.long_term_memory"
+            ".LongTermMemoryProvider.from_config",
+            return_value=provider,
+        ),
+        patch("kryten_llm.__main__._build_worker_extractors", return_value=[provider._extractor]),
+    ):
+        await _seed_via_llm(
+            _make_args(checkpoint=checkpoint, resume=True),
+            MagicMock(),
+            {},
+            [log_file],
+            MagicMock(),
+        )
+
+    assert [[row["message"] for row in batch] for batch in provider._extractor.calls] == [
+        [
+            "My favorite instrument is the piano.",
+            "I play in a weekend jazz group.",
+        ]
+    ]
+    assert SeedCheckpoint.load(checkpoint).completed_offsets == {0, 2}

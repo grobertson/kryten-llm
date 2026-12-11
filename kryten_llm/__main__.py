@@ -16,6 +16,11 @@ from pathlib import Path
 from typing import Any, Callable
 
 from kryten_llm.components import ConfigReloader
+from kryten_llm.components.memory.chat_input import (
+    is_fact_input_noise,
+    is_game_command,
+    is_quoted_dialogue,
+)
 from kryten_llm.config import load_config, validate_config_file
 from kryten_llm.service import LLMService
 
@@ -135,6 +140,18 @@ def parse_args() -> argparse.Namespace:
     forget_p = mem_sub.add_parser("forget", help="Delete all stored facts for a user")
     _add_log_level(forget_p)
     forget_p.add_argument("user", help="Username whose facts should be deleted")
+
+    review_p = mem_sub.add_parser("review", help="List or resolve pending grounded fact candidates")
+    _add_log_level(review_p)
+    review_action = review_p.add_mutually_exclusive_group(required=True)
+    review_action.add_argument("--user", help="List candidates for this user")
+    review_action.add_argument("--dismiss", metavar="ID", help="Remove an unsuitable candidate")
+    review_action.add_argument(
+        "--approve", metavar="ID", help="Store a reviewed claim with exact evidence"
+    )
+    review_p.add_argument("--message-id")
+    review_p.add_argument("--quote")
+    review_p.add_argument("--summary", help="Correct the draft before approval")
 
     stats_p = mem_sub.add_parser("stats", help="Show long-term memory statistics")
     _add_log_level(stats_p)
@@ -369,25 +386,6 @@ class _SeedWorkerStats:
     batches: int = 0
     facts: int = 0
     excluded: int = 0
-
-
-_GAME_CMD_PREFIXES = ("join", "!race")
-_GAME_CMD_MAX_LEN = 30
-
-
-def _is_game_command(message: str) -> bool:
-    """Return True for short game-participation commands (heist / race).
-
-    These lines add no extractable facts and frequently introduce spurious
-    colour-preference facts (e.g. '!race 100 yellow' → 'prefers yellow').
-    Matched when the message, after stripping leading whitespace, starts with
-    'join' or '!race' (case-insensitive) AND is shorter than 30 characters.
-    """
-    stripped = message.strip()
-    if len(stripped) >= _GAME_CMD_MAX_LEN:
-        return False
-    lower = stripped.lower()
-    return any(lower.startswith(p) for p in _GAME_CMD_PREFIXES)
 
 
 # Hashtag-only image-emote pattern: "#word" with no spaces.
@@ -644,9 +642,27 @@ def _build_worker_extractors(
             provider_priority=priority,
             retry_strategy=ext_cfg.llm.retry_strategy,
         )
-        workers.append(LLMFactExtractor(manager, ext_cfg, logging.getLogger(__name__)))
+        worker_log = logging.getLogger(__name__)
+        if ext_cfg.grounded.enabled:
+            from kryten_llm.components.memory.grounded_extractor import build_grounded_extractor
+
+            workers.append(build_grounded_extractor(manager, ext_cfg, worker_log))
+        else:
+            workers.append(LLMFactExtractor(manager, ext_cfg, worker_log))
 
     return workers
+
+
+async def _extract_seed_batch(extractor: Any, provider: Any, batch: list[dict], dry_run: bool):
+    from kryten_llm.components.memory.grounded_extractor import GroundedFactExtractor
+
+    # Seed checkpoints refer to the established input batch offsets.
+    batch = [row for row in batch if not is_quoted_dialogue(row["message"])]
+    if not batch:
+        return []
+    if isinstance(extractor, GroundedFactExtractor):
+        return await provider.extract_for_memory(batch, "", extractor=extractor, dry_run=dry_run)
+    return await extractor.extract(batch, "")
 
 
 async def _seed_worker_task(
@@ -670,7 +686,7 @@ async def _seed_worker_task(
         start, batch, batch_ts = item
 
         try:
-            extracted = await extractor.extract(batch, "")
+            extracted = await _extract_seed_batch(extractor, provider, batch, args.dry_run)
         except Exception as exc:
             _log.warning("Seed worker %d: extract failed at offset %d: %s", worker_id, start, exc)
             extracted = []
@@ -678,7 +694,7 @@ async def _seed_worker_task(
         batch_facts = 0
         batch_excluded = 0
         for ef in extracted:
-            if ef.target_user.lower() in exclude:  # REQ-498: safety net
+            if ef.target_user.strip().casefold() in exclude:  # REQ-498: safety net
                 batch_excluded += 1
                 continue
             ef.historical_ts = batch_ts  # REQ-455
@@ -773,6 +789,13 @@ async def _seed_via_llm(
         if not messages:
             logger.warning(f"No parseable messages in {log_path}")
         else:
+            if provider._ext_cfg.grounded.enabled:
+                from kryten_llm.components.memory.grounded_extractor import source_id
+
+                for i, row in enumerate(messages):
+                    row["message_id"] = source_id(
+                        str(log_path.resolve()), i, row["username"], row["time"], row["message"]
+                    )
             all_file_data.append((log_path, messages))
 
     # Sort newest file first (REQ-491, Sprint 24).
@@ -783,8 +806,8 @@ async def _seed_via_llm(
         sum(
             1
             for m in msgs
-            if m["username"].lower() not in exclude
-            and not _is_game_command(m["message"])
+            if m["username"].strip().casefold() not in exclude
+            and not is_game_command(m["message"])
             and not _is_reaction_noise(m["message"])
         )
         for _, msgs in all_file_data
@@ -810,8 +833,8 @@ async def _seed_via_llm(
         human_messages = [
             m
             for m in messages
-            if m["username"].lower() not in exclude
-            and not _is_game_command(m["message"])
+            if m["username"].strip().casefold() not in exclude
+            and not is_game_command(m["message"])
             and not _is_reaction_noise(m["message"])
         ]
         bot_count = len(messages) - len(human_messages)
@@ -850,9 +873,11 @@ async def _seed_via_llm(
                     None,
                 )
 
-                extracted = await worker_extractors[0].extract(batch, "")
+                extracted = await _extract_seed_batch(
+                    worker_extractors[0], provider, batch, args.dry_run
+                )
                 for ef in extracted:
-                    if ef.target_user.lower() in exclude:  # REQ-498: safety net
+                    if ef.target_user.strip().casefold() in exclude:  # REQ-498: safety net
                         total_excluded += 1
                         continue
                     ef.historical_ts = batch_ts
@@ -981,7 +1006,7 @@ async def _seed_via_heuristic(
     )
     write_cfg = provider_cfg.get("write", {})
     extractor = HeuristicFactExtractor(min_score=write_cfg.get("min_message_score", 25.0))
-    exclude: set[str] = {u.lower() for u in write_cfg.get("observe_exclude_users", [])}
+    exclude: set[str] = {u.strip().casefold() for u in write_cfg.get("observe_exclude_users", [])}
 
     # Fail fast if the store is down, before processing any logs.
     await _preflight_store(vector_store, logger)
@@ -1011,7 +1036,10 @@ async def _seed_via_heuristic(
     for log_path, messages in all_file_data_h:
         by_user: dict[str, list[dict]] = {}
         for msg in messages:
-            by_user.setdefault(msg["username"], []).append(msg)
+            if msg["username"].casefold() not in exclude and not is_fact_input_noise(
+                msg["message"]
+            ):
+                by_user.setdefault(msg["username"], []).append(msg)
 
         print(
             f"\nProcessing {log_path.name} — {len(messages):,} messages, "
@@ -1020,8 +1048,6 @@ async def _seed_via_heuristic(
 
         for user, user_msgs in by_user.items():
             progress.advance(len(user_msgs))
-            if user.lower() in exclude:
-                continue
             users_processed.add(user)
             facts = await extractor.extract(user_msgs, user)
 
@@ -1097,6 +1123,53 @@ async def _seed_via_heuristic(
     )
 
 
+def _fact_review_queue(config, provider_cfg: dict):
+    from kryten_llm.components.memory.fact_review import FactReviewQueue
+    from kryten_llm.models.config import GroundedExtractionConfig
+
+    raw = provider_cfg.get("extractor", {}).get("grounded", {})
+    settings = GroundedExtractionConfig.model_validate(
+        {key: value for key, value in raw.items() if key != "verifier"}
+    )
+    bot = getattr(getattr(config, "personality", None), "character_name", "") or ""
+    return FactReviewQueue.from_config(settings, bot)
+
+
+async def cmd_memory_review(args: argparse.Namespace, config) -> None:
+    import json
+
+    provider_cfg = _find_ltm_provider_cfg(config)
+    if provider_cfg is None:
+        raise SystemExit("No long-term memory provider is configured.")
+    queue = _fact_review_queue(config, provider_cfg)
+    if queue is None:
+        raise SystemExit("The configured bot has no fact review queue.")
+    if args.user:
+        print(json.dumps(await queue.list(args.user), ensure_ascii=False, indent=2))
+        return
+    if args.dismiss:
+        if not await queue.dismiss(args.dismiss):
+            raise SystemExit("The draft is unavailable.")
+        print("Draft dismissed.")
+        return
+    if not args.message_id or not args.quote:
+        raise SystemExit("Approval requires --message-id and --quote.")
+
+    from kryten_llm.components.context.providers.long_term_memory import LongTermMemoryProvider
+
+    provider = LongTermMemoryProvider.from_config(provider_cfg, config, {})
+    if provider._ext_cfg is None:
+        raise SystemExit("Approval requires the bot's LLM fact store configuration.")
+    try:
+        if not await queue.approve(
+            args.approve, args.message_id, args.quote, args.summary, provider._persist
+        ):
+            raise SystemExit("The draft is unavailable.")
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    print("Reviewed fact stored.")
+
+
 async def cmd_memory_forget(args: argparse.Namespace, config) -> None:
     """Delete all facts for a user (CON-003, REQ-042)."""
     logger = logging.getLogger(__name__)
@@ -1120,6 +1193,9 @@ async def cmd_memory_forget(args: argparse.Namespace, config) -> None:
         dimension=getattr(embedder, "dimension", 0),
     )
 
+    queue = _fact_review_queue(config, provider_cfg)
+    if queue is not None:
+        await queue.forget(args.user)
     count_before = await store.count(where={"user": args.user})
     await store.delete(where={"user": args.user})
     print(f"Deleted {count_before} fact(s) for user '{args.user}'.")
@@ -1465,6 +1541,8 @@ async def main_async() -> None:
             await cmd_memory_seed(args, config)
         elif args.memory_cmd == "forget":
             await cmd_memory_forget(args, config)
+        elif args.memory_cmd == "review":
+            await cmd_memory_review(args, config)
         elif args.memory_cmd == "stats":
             await cmd_memory_stats(args, config)
         elif args.memory_cmd == "recall":
@@ -1520,6 +1598,9 @@ async def main_async() -> None:
         config_path=args.config, on_reload=service.reload_config, current_config=config
     )
     service.set_config_reload_callback(config_reloader.reload_config)
+    service.set_config_source_callbacks(
+        config_reloader.source_snapshot, config_reloader.save_config
+    )
 
     # Setup signal handlers
     loop = asyncio.get_event_loop()

@@ -1,0 +1,215 @@
+{
+  "observations": {
+    "primary": {
+      "schema_version": 1,
+      "kind": "chat",
+      "source_message_id": "event-1",
+      "source_quality": "live_envelope",
+      "source_time": "2026-01-01T12:00:00Z",
+      "ingress_order": "1",
+      "trace_id": "trace-1",
+      "bot_id": "primary",
+      "room_id": "fixture-room",
+      "observation_id": "a0fcac4d9156149e7405a75a472979900d8eb4e4c894ea5678b321bfdaa61b61",
+      "admission": "admitted",
+      "user_id": "fixture-registered",
+      "admission_epoch": 3
+    },
+    "secondary": {
+      "schema_version": 1,
+      "kind": "chat",
+      "source_message_id": "event-1",
+      "source_quality": "live_envelope",
+      "source_time": "2026-01-01T12:00:00Z",
+      "ingress_order": "1",
+      "trace_id": "trace-1",
+      "bot_id": "secondary",
+      "room_id": "fixture-room",
+      "observation_id": "2008709d0c1bc6eb4c39cf629eaf895ef3f4824a82833d0f14b7c7d1a76e95ae",
+      "admission": "admitted",
+      "user_id": "fixture-registered",
+      "admission_epoch": 3
+    },
+    "retry": {
+      "schema_version": 1,
+      "kind": "chat",
+      "source_message_id": "event-1",
+      "source_quality": "live_envelope",
+      "source_time": "2026-01-01T12:00:00Z",
+      "ingress_order": "1",
+      "trace_id": "retry-trace",
+      "bot_id": "primary",
+      "room_id": "fixture-room",
+      "observation_id": "a0fcac4d9156149e7405a75a472979900d8eb4e4c894ea5678b321bfdaa61b61",
+      "admission": "admitted",
+      "user_id": "fixture-registered",
+      "admission_epoch": 3
+    },
+    "same_text_distinct_source": {
+      "schema_version": 1,
+      "kind": "chat",
+      "source_message_id": "event-2",
+      "source_quality": "live_envelope",
+      "source_time": "2026-01-01T12:00:00Z",
+      "ingress_order": "2",
+      "trace_id": "trace-2",
+      "bot_id": "primary",
+      "room_id": "fixture-room",
+      "observation_id": "1c12eefa2f45ac363ab1f4de335aac48e1187b937263a77ac88b6d334a9401cf",
+      "admission": "admitted",
+      "user_id": "fixture-registered",
+      "admission_epoch": 3
+    },
+    "replay": {
+      "schema_version": 1,
+      "kind": "chat",
+      "source_message_id": "event-3",
+      "source_quality": "unverified_replay",
+      "source_time": "2026-01-01T12:00:00Z",
+      "ingress_order": "3",
+      "trace_id": "trace-3",
+      "bot_id": "primary",
+      "room_id": "fixture-room",
+      "observation_id": "749754e4df8e2f5427eb2f00693553f7b798f2cb6973ef4bfc6121e90883145f",
+      "admission": "unverified_replay"
+    },
+    "guest": {
+      "schema_version": 1,
+      "kind": "chat",
+      "source_message_id": "event-4",
+      "source_quality": "live_envelope",
+      "source_time": "2026-01-01T12:00:00Z",
+      "ingress_order": "4",
+      "trace_id": "trace-4",
+      "bot_id": "primary",
+      "room_id": "fixture-room",
+      "observation_id": "b68a27ccd9e18fb92956c7047502b8277f5ecb918334b00c0ca0a34a09ec50cc",
+      "admission": "guest_ephemeral",
+      "user_id": "guest-session-1"
+    },
+    "unknown": {
+      "schema_version": 1,
+      "kind": "chat",
+      "source_message_id": "event-5",
+      "source_quality": "live_envelope",
+      "source_time": "2026-01-01T12:00:00Z",
+      "ingress_order": "5",
+      "trace_id": "trace-5",
+      "bot_id": "primary",
+      "room_id": "fixture-room",
+      "observation_id": "12f3e6ccdf7be38f4d924d97057b71e81695136d37084de07b60d5aa058741c3",
+      "admission": "identity_uncertain"
+    },
+    "ignored": {
+      "schema_version": 1,
+      "kind": "chat",
+      "source_message_id": "event-6",
+      "source_quality": "live_envelope",
+      "source_time": "2026-01-01T12:00:00Z",
+      "ingress_order": "6",
+      "trace_id": "trace-6",
+      "bot_id": "primary",
+      "room_id": "fixture-room",
+      "observation_id": "53c0a718cf3dc0a8c40401a2de2776ec43b2c60038ae9f6e3d95ff0475ae4cfb",
+      "admission": "ignored_bot"
+    },
+    "muted": {
+      "schema_version": 1,
+      "kind": "chat",
+      "source_message_id": "event-7",
+      "source_quality": "live_envelope",
+      "source_time": "2026-01-01T12:00:00Z",
+      "ingress_order": "7",
+      "trace_id": "trace-7",
+      "bot_id": "primary",
+      "room_id": "fixture-room",
+      "observation_id": "c9a5abd7f9305db8722b88426511707c90a6beef8de4a355387e9a62f29d75ab",
+      "admission": "shadow_muted"
+    },
+    "wrong_scope": {
+      "schema_version": 1,
+      "kind": "chat",
+      "source_message_id": "event-8",
+      "source_quality": "live_envelope",
+      "source_time": "2026-01-01T12:00:00Z",
+      "ingress_order": "8",
+      "trace_id": "trace-8",
+      "bot_id": "primary",
+      "room_id": "fixture-room",
+      "observation_id": "1777a85ae6aed6f4e0d28628ddf11ba704899e36b856c5d1e108c7564dc4a85f",
+      "admission": "wrong_scope"
+    },
+    "control": {
+      "schema_version": 1,
+      "kind": "chat",
+      "source_message_id": "event-9",
+      "source_quality": "live_envelope",
+      "source_time": "2026-01-01T12:00:00Z",
+      "ingress_order": "9",
+      "trace_id": "trace-9",
+      "bot_id": "primary",
+      "room_id": "fixture-room",
+      "observation_id": "9bbc754c3f1d876718cedfa6e94db0aa7ab6c63187891a4c37d1198a760b4514",
+      "admission": "control_command"
+    }
+  },
+  "synthetic_text": {
+    "primary": "The brass dial sticks.",
+    "same_text_distinct_source": "The brass dial sticks.",
+    "control": "Please forget my memory."
+  },
+  "multipart": {
+    "schema_version": 1,
+    "bot_id": "primary",
+    "room_id": "fixture-room",
+    "source_message_id": "event-1",
+    "reply_attempt_id": "reply-attempt-1",
+    "trace_id": "reply-trace",
+    "generation": {
+      "profile_revision": "profile-7",
+      "room_sequence": "9007199254740993",
+      "relationship_revision": "relationship-2",
+      "memory_policy_revision": "policy-4"
+    },
+    "parts": [
+      {
+        "part_index": 0,
+        "status": "dispatched",
+        "dispatch_request_id": "dispatch-0"
+      },
+      {
+        "part_index": 1,
+        "status": "failed"
+      },
+      {
+        "part_index": 2,
+        "status": "unknown",
+        "dispatch_request_id": "dispatch-2"
+      }
+    ],
+    "related_transition": {
+      "sequence": "9007199254740994",
+      "profile_revision": "profile-8"
+    }
+  },
+  "dry_run": {
+    "schema_version": 1,
+    "bot_id": "primary",
+    "room_id": "fixture-room",
+    "source_message_id": "event-2",
+    "reply_attempt_id": "reply-attempt-2",
+    "trace_id": "dry-trace",
+    "generation": {
+      "profile_revision": "profile-8",
+      "room_sequence": "9007199254740994",
+      "relationship_revision": null,
+      "memory_policy_revision": "policy-4"
+    },
+    "parts": [
+      {
+        "part_index": 0,
+        "status": "dry_run"
+      }
+    ]
+  }
+}

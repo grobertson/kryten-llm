@@ -1,10 +1,17 @@
 
-{% if current_media %}
+{% if trigger.type == 'mention' and user.message %}
+Latest message addressed to you
+{{ user.username }}: {{ user.message }}
+
+{% endif %}
+{% if current_media and current_media.title %}
 Currently playing: {{ current_media.title }}
 Total Runtime: {{ current_media.duration_str }}
 Time elapsed: {{ current_media.position_str }}
 Time remaining: {{ current_media.remaining_str }}
 Queued By {{ current_media.queued_by }}
+{% elif current_media %}
+Current title unavailable. No current movie has been identified in the supplied metadata.
 {% endif %}
 
 {% if next_media %}
