@@ -33,6 +33,7 @@ def workflow(monkeypatch):
     monkeypatch.setattr("kryten_llm.components.library_checkout.bind_media_fence", bind)
     service = SimpleNamespace(
         config=SimpleNamespace(
+            library_checkout=SimpleNamespace(enabled=True),
             personality=SimpleNamespace(character_name="FaxHeadroom"),
             testing=SimpleNamespace(dry_run=False),
             formatting=SimpleNamespace(max_message_length=224),
@@ -42,7 +43,7 @@ def workflow(monkeypatch):
         client=SimpleNamespace(send_chat=AsyncMock()),
         llm_manager=SimpleNamespace(generate_response=AsyncMock()),
     )
-    observation = SimpleNamespace(admission="admitted", bot_id="pilot")
+    observation = SimpleNamespace(admission="admitted", bot_id="pilot", user_id="Alice")
     client = SimpleNamespace(call=AsyncMock())
     return (
         LibraryCheckout(LibraryCheckoutConfig(enabled=True), client=client),
@@ -72,6 +73,7 @@ async def test_both_confirmation_forms_are_deterministic(workflow, message):
 async def test_wrong_actor_bare_code_does_not_confirm(workflow):
     flow, service, observation, client = workflow
     client.call.return_value = {"status": "not_found"}
+    observation.user_id = "Bob"
     assert not await flow.handle(service, event("A7K2", "Bob"), observation)
     assert [c.args[1] for c in client.call.call_args_list] == ["get_queue_request_status"]
     service.client.send_chat.assert_not_called()
@@ -125,3 +127,66 @@ def test_transactional_replies_fit_public_message_limit():
     assert "balance" not in receipt(quote, "FaxHeadroom").casefold()
     quote["status"] = "review_required"
     assert "queued" not in receipt(quote, "FaxHeadroom").casefold()
+
+
+async def test_missing_wire_rank_uses_the_verified_admission(workflow):
+    flow, service, observation, client = workflow
+    client.call.side_effect = [
+        {"status": "quoted", "code": "A7K2"},
+        {"status": "queued", "code": "A7K2", "title": "The Film", "cost_z": 100},
+    ]
+    raw_rank_missing = event("A7K2").model_copy(update={"rank": 0})
+    assert await flow.handle(service, raw_rank_missing, observation)
+    assert client.call.call_args.args[1] == "confirm_queue_quote"
+
+
+async def test_admission_for_another_actor_cannot_authorize(workflow):
+    flow, service, observation, client = workflow
+    assert not await flow.handle(service, event("A7K2", "Bob"), observation)
+    client.call.assert_not_called()
+
+
+async def test_runtime_disable_stops_existing_coordinator(workflow):
+    flow, service, observation, client = workflow
+    service.config.library_checkout.enabled = False
+    assert not await flow.handle(service, event("A7K2"), observation)
+    client.call.assert_not_called()
+
+
+async def test_real_chat_intake_admits_bare_code_before_ambient_and_mentions(llm_config):
+    from unittest.mock import Mock
+
+    from kryten_llm.service import LLMService
+
+    service = object.__new__(LLMService)
+    service.config = llm_config
+    service.config.library_checkout.enabled = True
+    service.config.conversation.mode = "off"
+    service.start_time = time.time() - 10
+    service.health_monitor = None
+    service._facet_runtime = None
+    proof = SimpleNamespace(admission="admitted", user_id="Alice", bot_id="pilot")
+    live = SimpleNamespace(
+        runtime=object(),
+        address=__import__("re").compile("FaxHeadroom", __import__("re").I),
+        observe=AsyncMock(return_value=proof),
+        offer_ambient=Mock(),
+    )
+    service._live_facets = live
+    coordinator = SimpleNamespace(handle=AsyncMock(return_value=True))
+    service._library_checkout = coordinator
+    message = event("A7K2").model_copy(update={"rank": 0})
+    service.listener = SimpleNamespace(
+        filter_message=AsyncMock(
+            return_value={
+                "username": "Alice",
+                "msg": "A7K2",
+                "time": int(time.time()),
+                "meta": {"rank": 0},
+            }
+        )
+    )
+    await service._handle_chat_message(message)
+    live.offer_ambient.assert_not_called()
+    assert live.observe.call_args.kwargs["checkout_control"] is True
+    assert coordinator.handle.call_args.args == (service, message, proof)

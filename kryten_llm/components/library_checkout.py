@@ -140,6 +140,8 @@ class LibraryCheckout:
         return result
 
     async def handle(self, service, event, observation) -> bool:
+        if not service.config.library_checkout.enabled:
+            return False
         bot = service.config.personality.character_name
         message = event.message.strip()
         confirmation = parse_confirmation(message, bot)
@@ -166,9 +168,10 @@ class LibraryCheckout:
         now = time.time()
         if (
             service.config.testing.dry_run
-            or event.rank < 1
             or observation is None
             or observation.admission != "admitted"
+            or not observation.user_id
+            or observation.user_id.casefold() != event.username.casefold()
             or event.username.casefold() == bot.casefold()
             or not service.start_time <= event.timestamp.timestamp() <= now + 5
             or now - event.timestamp.timestamp() > 120

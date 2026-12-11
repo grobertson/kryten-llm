@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.14.0] - 2026-12-11
 
+- Resolve omitted wire rank through verified admission; admit bare confirmation codes before mention filtering without ambient races. Honor runtime checkout disabling.
+
 - Add opt-in public library search and price quotes; accept owner confirmation by bare code or bot-addressed confirm; retain profile/erasure fences and transactional receipts.
 
 - Add application-controlled TMDB verification with a dedicated media provider,

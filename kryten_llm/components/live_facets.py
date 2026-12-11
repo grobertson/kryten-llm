@@ -370,9 +370,9 @@ class LiveFacets:
         )
 
     async def observe(
-        self, event: ChatMessageEvent, trace: str | None
+        self, event: ChatMessageEvent, trace: str | None, *, checkout_control: bool = False
     ) -> ObservationEvidence | None:
-        if not self.eligible(event, datetime.now(timezone.utc)):
+        if not self.eligible(event, datetime.now(timezone.utc), ambient=checkout_control):
             return None
         try:
             return await asyncio.wait_for(self._admit(event, trace), timeout=0.8)

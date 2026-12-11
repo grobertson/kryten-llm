@@ -663,20 +663,42 @@ class LLMService:
             if not filtered:
                 return
 
+            checkout_enabled = (
+                self._library_checkout is not None
+                and self.config.library_checkout.enabled
+                and live is not None
+            )
+            checkout_control = False
+            if checkout_enabled:
+                assert live is not None
+                from kryten.checkout import parse_confirmation
+
+                code = parse_confirmation(event.message, self.config.personality.character_name)
+                checkout_control = bool(
+                    code
+                    and any(c.isdigit() for c in code)
+                    and not live.address.search(event.message)
+                )
+
             # Distinct sources can deliberately repeat text. Keep the shadow
             # observation independent of the legacy reply and memory dedup.
             if facet_runtime is not None and self._eligible_for_facet_shadow(filtered):
-                if live is not None:
+                if live is not None and not checkout_control:
                     live.offer_ambient(event, correlation_id)
                 observation = (
-                    await live.observe(event, correlation_id)
-                    if live is not None
-                    else facet_runtime.observe(event, correlation_id)
+                    await live.observe(event, correlation_id, checkout_control=True)
+                    if live is not None and checkout_control
+                    else (
+                        await live.observe(event, correlation_id)
+                        if live is not None
+                        else facet_runtime.observe(event, correlation_id)
+                    )
                 )
 
             # Transaction confirmations must precede conversational dedup, mention
             # filtering and cooldowns. Listener/admission/erasure/freshness still apply.
-            if self._library_checkout is not None and live is not None:
+            if checkout_enabled:
+                assert self._library_checkout is not None
                 try:
                     handled = await asyncio.wait_for(
                         self._library_checkout.handle(self, event, observation), timeout=45
