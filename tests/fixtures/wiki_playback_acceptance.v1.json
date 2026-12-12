@@ -121,5 +121,26 @@
       "get_media_details"
     ],
     "contains": "15"
+  },
+  {
+    "case": "identity_then_plain_pronoun",
+    "query": "Who directed that?",
+    "video": {
+      "title": "RiffTrax Presents: Presents: The Thing (1982)"
+    },
+    "dialogue": [
+      {
+        "role": "user",
+        "content": "What are we watching?"
+      },
+      {
+        "role": "assistant",
+        "content": "Room title: RiffTrax Presents: The Thing (1982)"
+      }
+    ],
+    "tools": [
+      "get_media_credits"
+    ],
+    "contains": "John Carpenter"
   }
 ]
