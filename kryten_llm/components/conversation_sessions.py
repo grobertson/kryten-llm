@@ -36,9 +36,7 @@ def visible_echo(text: str) -> str:
         def handle_data(self, data: str) -> None:
             self.parts.append(data)
 
-        def handle_starttag(
-            self, tag: str, attrs: list[tuple[str, str | None]]
-        ) -> None:
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
             if tag == "br":
                 self.parts.append("\n")
 
@@ -113,26 +111,17 @@ class ConversationSessions:
         context: str,
         participants: set[str],
     ) -> PreparedConversation | str:
-        if (
-            self.closed
-            or observation.admission != "admitted"
-            or not observation.user_id
-        ):
+        if self.closed or observation.admission != "admitted" or not observation.user_id:
             return "unadmitted"
         participants = participants | {observation.user_id}
         if any(
             await asyncio.gather(
-                *(
-                    self.live._erasure_blocks(user, observation.source_time)
-                    for user in participants
-                )
+                *(self.live._erasure_blocks(user, observation.source_time) for user in participants)
             )
         ):
             return "stale"
         # Reserve the complete per-request contextual block, including attribution.
-        overhead = len(
-            compose_messages(system, context, [], observation.user_id)[1]["content"]
-        )
+        overhead = len(compose_messages(system, context, [], observation.user_id)[1]["content"])
         budget = self.config.context.context_window_chars - overhead
         if budget < max(256, len(text)):
             return "budget"
@@ -242,6 +231,4 @@ class ConversationSessions:
                 timestamp=event.timestamp,
             )
         except Exception:
-            logger.warning(
-                "Conversation echo not committed because storage was unavailable"
-            )
+            logger.warning("Conversation echo not committed because storage was unavailable")

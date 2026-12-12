@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-12
+
 ### Fixed
+
+- Focus factual-answer rewrites on one requested fact, retain source attribution
+  and essential qualifiers, and reject token-truncated drafts. Record rejection
+  reasons and use complete verified article paragraphs for production/trivia
+  fallback instead of unrelated plot summaries.
 
 - Verify story settings and mixed factual/opinion classifications through Wikipedia
   plot/theme excerpts, including Christmas-movie questions. Explain targeted

@@ -81,7 +81,9 @@ async def run(
     playback_fence=None,
 ):
     manager = SimpleNamespace(
-        generate_response=AsyncMock(side_effect=[response(x) for x in outputs])
+        generate_response=AsyncMock(
+            side_effect=[x if isinstance(x, LLMResponse) else response(x) for x in outputs]
+        )
     )
     broker = broker or Broker()
     result = await MediaToolRunner(
@@ -791,6 +793,85 @@ async def test_wikipedia_production_uses_searched_article_id_and_attributes_sour
     ]
     assert broker.session.call_tool.call_args.args[1] == {"page_id": 4, "topic": "production"}
     assert "oldid=123" in manager.generate_response.call_args.args[0].messages[-1]["content"]
+
+
+async def test_compact_rewrite_edits_one_fact_without_resending_dialogue():
+    result, manager, _ = await run(
+        [plan(fields=["production"]), "Background detail. " * 30, "Practical effects were used."],
+        query="Tell me a production fact about The Thing (1982)",
+        broker=WikiBroker(),
+        messages=[
+            {"role": "system", "content": "Persona"},
+            {"role": "user", "content": "Excluded room context"},
+            {"role": "assistant", "content": "Earlier conversation"},
+        ],
+    )
+    rewrite = manager.generate_response.call_args.args[0].messages
+    payload = json.loads(rewrite[-1]["content"])
+    assert payload["previous_draft"].startswith("Background detail.")
+    assert payload["verified_evidence"]["wikipedia"]["revision_id"] == 123
+    assert payload["maximum_characters"] == 140
+    assert "admitted_dialogue" not in payload and "resolved_request" not in payload
+    assert "Earlier conversation" not in json.dumps(rewrite)
+    assert result.content == "Practical effects were used. (TMDB + Wikipedia)"
+    validation = [e for e in result.tool_evidence if e["phase"] == "reply_validation"]
+    assert validation[0]["rejected"] == ["length"]
+    assert validation[1]["rejected"] == []
+
+
+async def test_truncated_short_draft_is_not_published_as_a_complete_answer():
+    unfinished = response("Filming began in")
+    unfinished.finish_reason = "length"
+    result, manager, _ = await run(
+        [plan(), unfinished, "An Antarctic team encounters an alien."]
+    )
+    assert manager.generate_response.await_count == 3
+    assert "Filming began in" not in result.content
+    assert any("truncated" in e.get("rejected", []) for e in result.tool_evidence)
+
+
+async def test_production_fallback_uses_complete_verified_article_paragraph():
+    result, _, _ = await run(
+        [plan(fields=["production", "overview"]), "word " * 100, "word " * 100],
+        query="The Thing (1982) production facts?",
+        broker=WikiBroker(),
+    )
+    assert result.finish_reason == "verified_excerpt"
+    assert result.content == "Practical effects were used. (TMDB + Wikipedia)"
+    assert "Antarctic team" not in result.content
+
+
+async def test_production_fallback_never_cuts_a_long_paragraph_or_substitutes_plot():
+    class LongArticle(WikiBroker):
+        async def call(self, name, args, **kwargs):
+            result = await super().call(name, args, **kwargs)
+            if name == "get_wikipedia_article":
+                result.structuredContent["excerpt"] = "Production\n" + "A long verified fact " * 30 + "."
+            return result
+
+    result, _, _ = await run(
+        [plan(fields=["production", "overview"]), "word " * 100, "word " * 100],
+        query="The Thing (1982) production facts?",
+        broker=LongArticle(),
+    )
+    assert result.finish_reason == "reply_limit"
+    assert len(result.content) <= 224
+    assert "Antarctic team" not in result.content and "A long verified fact" not in result.content
+
+
+async def test_financial_rewrite_retains_evidence_and_small_source_budget():
+    result, manager, _ = await run(
+        [plan(fields=["budget"]), "word " * 100, "Its estimated budget was US$15 million."],
+        query="What did The Thing (1982) cost to make?",
+        broker=WikiBroker(),
+        options=MediaToolsConfig(enabled=True, mode="verified", provider="large", max_calls=4,
+                                 reply_char_limit=100),
+    )
+    payload = json.loads(manager.generate_response.call_args.args[0].messages[-1]["content"])
+    assert "estimated" in json.dumps(payload["verified_evidence"])
+    assert payload["maximum_characters"] == 100 - len(" (TMDB + Wikipedia)")
+    assert result.content == "Its estimated budget was US$15 million. (TMDB + Wikipedia)"
+    assert len(result.content) <= 100
 
 
 async def test_unknown_budget_falls_back_to_wikipedia_without_treating_missing_as_zero():
