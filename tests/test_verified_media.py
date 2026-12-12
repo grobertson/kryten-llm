@@ -119,7 +119,7 @@ async def test_full_credit_filter_is_requested_before_answer():
     )
     assert result and broker.session.call_tool.await_args_list[-1].args == (
         "get_media_credits",
-        {"media_type": "movie", "tmdb_id": 10, "limit": 10, "job": "Editor"},
+        {"media_type": "movie", "tmdb_id": 10, "limit": 10, "offset": 0, "job": "Editor"},
     )
     assert "Fixture Editor" in result.content
 
@@ -172,7 +172,7 @@ async def test_oversized_answer_gets_one_rewrite_instead_of_chat_splitting():
 
 async def test_two_bad_drafts_produce_a_short_controlled_reply():
     result, _, _ = await run([plan(), "word " * 100, "word " * 100])
-    assert len(result.content) <= 224 and result.finish_reason == "reply_limit"
+    assert len(result.content) <= 224 and result.finish_reason == "verified_excerpt"
 
 
 async def test_api_failure_never_becomes_a_model_claimed_lookup():
@@ -414,3 +414,185 @@ async def test_factual_synthesis_is_not_overridden_by_conversational_riff_rules(
     assert (
         "cinematic DNA" not in manager.generate_response.await_args.args[0].messages[0]["content"]
     )
+
+
+class ExtendedBroker(Broker):
+    @asynccontextmanager
+    async def connect(self):
+        tools = [
+            {"function": {"name": n, "parameters": {"type": "object"}}}
+            for n in (
+                "search_media",
+                "get_media_details",
+                "get_media_credits",
+                "search_people",
+                "get_person_credits",
+                "search_omdb",
+                "get_omdb_details",
+            )
+        ]
+        yield self.session, tools
+
+    async def call(self, name, args, **kwargs):
+        if name == "search_people":
+            data = {
+                "ok": True,
+                "results": [
+                    {"person_id": 7, "name": "Fixture Person", "known_for": ["Fixture Movie"]}
+                ],
+            }
+        elif name == "get_person_credits":
+            data = {
+                "ok": True,
+                "source": "TMDB",
+                "results": [{"title": "Fixture Movie", "job": "Director"}],
+                "has_more": True,
+                "total": 30,
+            }
+        elif name == "search_omdb":
+            data = {
+                "ok": True,
+                "results": [{"title": "The Thing", "imdb_id": "tt1234567", "release_date": "1982"}],
+            }
+        elif name == "get_omdb_details":
+            data = {
+                "ok": True,
+                "source": "OMDb",
+                "title": "The Thing",
+                "director": "Fixture Director",
+                "cast_complete": False,
+                "ratings": [{"source": "Fixture", "value": "7/10"}],
+            }
+        elif name == "search_media" and self.error:
+            data = {"ok": False, "error": "rate_limited"}
+        else:
+            result = await super().call(name, args, **kwargs)
+            if name == "get_media_details":
+                result.structuredContent["imdb_id"] = "tt1234567"
+            return result
+        return SimpleNamespace(isError=False, structuredContent=data)
+
+
+async def test_person_filmography_search_then_returned_id_role_filter():
+    output = LookupPlan(
+        media_request=True,
+        person="Fixture Person",
+        media_type="movie",
+        fields=["credits"],
+        credit_job="Director",
+    ).model_dump_json()
+    result, _, broker = await run(
+        [output, "Films include Fixture Movie."],
+        query="What movies did Fixture Person direct?",
+        broker=ExtendedBroker(),
+    )
+    assert "Fixture Movie" in result.content and result.content.endswith("(TMDB)")
+    assert [c.args[0] for c in broker.session.call_tool.await_args_list] == [
+        "search_people",
+        "get_person_credits",
+    ]
+    assert broker.session.call_tool.call_args.args[1]["person_id"] == 7
+    assert broker.session.call_tool.call_args.args[1]["job"] == "Director"
+
+
+async def test_omdb_fallback_uses_only_id_returned_by_search_and_attributes_source():
+    result, _, broker = await run(
+        [plan(), "Fixture Director directed it."], broker=ExtendedBroker(error=True)
+    )
+    assert result.content.endswith("(OMDb)")
+    assert [c.args[0] for c in broker.session.call_tool.await_args_list] == [
+        "search_media",
+        "search_omdb",
+        "get_omdb_details",
+    ]
+    assert broker.session.call_tool.call_args.args[1] == {"imdb_id": "tt1234567"}
+
+
+async def test_omdb_ratings_supplement_is_bound_to_tmdb_imdb_id():
+    result, _, broker = await run(
+        [plan(fields=["ratings"]), "Its rating is 7/10."],
+        query="The Thing (1982) ratings?",
+        broker=ExtendedBroker(),
+    )
+    assert result.content.endswith("(TMDB + OMDb)")
+    assert broker.session.call_tool.call_args.args == ("get_omdb_details", {"imdb_id": "tt1234567"})
+
+
+async def test_hallucinated_person_name_is_rejected_before_tools():
+    bad = LookupPlan(
+        media_request=True, person="Invented Name", fields=["credits"]
+    ).model_dump_json()
+    result, _, broker = await run(
+        [bad, bad], query="What movies has Fixture Person been in?", broker=ExtendedBroker()
+    )
+    assert result.finish_reason == "verification_invalid_plan"
+    broker.session.call_tool.assert_not_called()
+
+
+@pytest.mark.parametrize("hint", ["Fixture Movie", "first"])
+async def test_same_name_person_can_be_selected_by_supplied_known_for_or_ordinal(hint):
+    broker = ExtendedBroker()
+    original = broker.call
+
+    async def call(name, args, **kwargs):
+        result = await original(name, args, **kwargs)
+        if name == "search_people":
+            result.structuredContent["results"].append(
+                {"person_id": 8, "name": "Fixture Person", "known_for": ["Another Movie"]}
+            )
+        return result
+
+    broker.session.call_tool.side_effect = call
+    output = LookupPlan(
+        media_request=True, person="Fixture Person", person_hint=hint, fields=["credits"]
+    ).model_dump_json()
+    result, _, broker = await run(
+        [output, "Films include Fixture Movie."],
+        query=f"Fixture Person, the {hint} one",
+        broker=broker,
+    )
+    assert result.content.endswith("(TMDB)")
+    assert broker.session.call_tool.call_args.args[1]["person_id"] == 7
+
+
+async def test_unsupplied_person_hint_never_reaches_tools():
+    output = LookupPlan(
+        media_request=True,
+        person="Fixture Person",
+        person_hint="Invented Movie",
+        fields=["credits"],
+    ).model_dump_json()
+    result, _, broker = await run(
+        [output, output], query="Fixture Person filmography?", broker=ExtendedBroker()
+    )
+    assert result.finish_reason == "verification_invalid_plan"
+    broker.session.call_tool.assert_not_called()
+
+
+async def test_more_cast_uses_next_page_for_same_title_only():
+    value = LookupPlan(
+        media_request=True, title="The Thing", year=1982, fields=["credits"], credit_job="Cast"
+    ).model_dump_json()
+    messages = [
+        {"role": "system", "content": "persona"},
+        {"role": "user", "content": "public room"},
+        {"role": "user", "content": "Who is in The Thing (1982)?"},
+        {"role": "assistant", "content": "The Thing: Cast (page 1) includes Fixture Actor. (TMDB)"},
+        {"role": "user", "content": "Who else?"},
+    ]
+    result, _, broker = await run([value, "More cast."], query="Who else?", messages=messages)
+    assert broker.session.call_tool.call_args.args[1]["offset"] == 10
+
+
+async def test_new_title_does_not_inherit_another_titles_page():
+    messages = [
+        {"role": "system", "content": "persona"},
+        {"role": "user", "content": "room"},
+        {"role": "assistant", "content": "Other Film: Cast (page 1) includes Someone. (TMDB)"},
+    ]
+    result, _, broker = await run(
+        [plan(fields=["credits"]), "Cast."],
+        query="More cast for The Thing (1982)?",
+        messages=messages,
+    )
+    assert broker.session.call_tool.call_args.args[1]["offset"] == 0

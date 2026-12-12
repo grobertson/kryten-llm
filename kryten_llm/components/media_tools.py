@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 
 from kryten_llm.components.llm_manager import LLMManager
 from kryten_llm.models.config import MediaToolsConfig
@@ -22,6 +22,13 @@ from kryten_llm.models.phase3 import LLMRequest, LLMResponse
 logger = logging.getLogger(__name__)
 NAMES = frozenset({"search_media", "get_media_details"})
 VERIFIED_NAMES = NAMES | {"get_media_credits"}
+EXTENDED_NAMES = {
+    "search_people",
+    "get_person_details",
+    "get_person_credits",
+    "search_omdb",
+    "get_omdb_details",
+}
 POLICY = (
     "\n\nYou may use read-only TMDB media tools for concrete movie/TV facts. "
     "Prefer verification for title facts not supplied in the current context. "
@@ -82,7 +89,11 @@ class MCPMediaClient:
                     available = await asyncio.wait_for(
                         session.list_tools(), self.options.timeout_seconds
                     )
-                    names = VERIFIED_NAMES if self.options.mode == "verified" else NAMES
+                    names = (
+                        VERIFIED_NAMES | EXTENDED_NAMES
+                        if self.options.mode == "verified"
+                        else NAMES
+                    )
                     tools: list[dict] = []
                     for tool in available.tools:
                         if tool.name not in names:
@@ -99,9 +110,11 @@ class MCPMediaClient:
                                 },
                             }
                         )
-                    if {t["function"]["name"] for t in tools} != names or len(
-                        json.dumps(tools)
-                    ) > 10000:
+                    required = VERIFIED_NAMES if self.options.mode == "verified" else NAMES
+                    if (
+                        not required <= {t["function"]["name"] for t in tools}
+                        or len(json.dumps(tools)) > 18000
+                    ):
                         raise ValueError("Unexpected MCP media tool contract")
                     yield session, tools
 
@@ -159,8 +172,11 @@ class MediaToolRunner:
         if self.options.mode == "verified":
             from kryten_llm.components.verified_media import VerifiedMediaRunner
 
-            return await VerifiedMediaRunner(self.options, self.client).generate(
-                manager, request, query=query, context_budget=context_budget, fence=fence
+            return cast(
+                LLMResponse | None,
+                await VerifiedMediaRunner(self.options, self.client).generate(
+                    manager, request, query=query, context_budget=context_budget, fence=fence
+                ),
             )
         evidence: list[dict] = []
         final: LLMResponse | None = None

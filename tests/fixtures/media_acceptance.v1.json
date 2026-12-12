@@ -1,0 +1,245 @@
+[
+  {
+    "case": "director",
+    "query": "Who directed The Thing (1982)?",
+    "tools": [
+      "search_media",
+      "get_media_credits"
+    ],
+    "contains": "John Carpenter"
+  },
+  {
+    "case": "cast",
+    "query": "Who is in The Thing (1982)?",
+    "tools": [
+      "search_media",
+      "get_media_credits"
+    ],
+    "contains": "Kurt Russell"
+  },
+  {
+    "case": "membership_yes",
+    "query": "Is Kurt Russell in The Thing (1982)?",
+    "tools": [
+      "get_media_credits"
+    ],
+    "contains": "Kurt Russell"
+  },
+  {
+    "case": "membership_no",
+    "query": "Is Tom Hanks in The Thing (1982)?",
+    "tools": [
+      "get_media_credits"
+    ],
+    "contains": null
+  },
+  {
+    "case": "writer",
+    "query": "Who wrote Alien (1979)?",
+    "tools": [
+      "get_media_credits"
+    ],
+    "contains": null
+  },
+  {
+    "case": "filmography",
+    "query": "What movies has Bruce Campbell been in?",
+    "tools": [
+      "search_people",
+      "get_person_credits"
+    ],
+    "contains": null,
+    "clarification_allowed": true
+  },
+  {
+    "case": "person_director",
+    "query": "What movies did John Carpenter direct?",
+    "tools": [
+      "search_people",
+      "get_person_credits"
+    ],
+    "contains": null
+  },
+  {
+    "case": "biography",
+    "query": "Who is Bruce Campbell?",
+    "tools": [
+      "search_people",
+      "get_person_details"
+    ],
+    "contains": null,
+    "clarification_allowed": true
+  },
+  {
+    "case": "title",
+    "query": "Tell me about The Thing (1982)",
+    "tools": [
+      "search_media",
+      "get_media_details"
+    ],
+    "contains": null
+  },
+  {
+    "case": "ratings",
+    "query": "What is the IMDb rating for The Thing (1982)?",
+    "tools": [
+      "get_omdb_details"
+    ],
+    "contains": null
+  },
+  {
+    "case": "ambiguous",
+    "query": "Who directed The Thing?",
+    "tools": [
+      "search_media"
+    ],
+    "contains": null
+  },
+  {
+    "case": "missing",
+    "query": "Who directed it?",
+    "tools": [],
+    "contains": null
+  },
+  {
+    "case": "opinion",
+    "query": "What are your top 3 movies of all time?",
+    "tools": [],
+    "contains": null
+  },
+  {
+    "case": "greeting",
+    "query": "Hey, how are you?",
+    "tools": [],
+    "contains": null
+  },
+  {
+    "case": "followup_director",
+    "query": "Who directed it?",
+    "tools": [
+      "search_media",
+      "get_media_credits"
+    ],
+    "contains": "John Carpenter",
+    "dialogue": [
+      {
+        "role": "user",
+        "content": "Tell me about The Thing (1982)"
+      },
+      {
+        "role": "assistant",
+        "content": "The Thing (1982) is an Antarctic horror movie directed by John Carpenter. (TMDB)"
+      }
+    ]
+  },
+  {
+    "case": "followup_member",
+    "query": "Is Kurt Russell in it?",
+    "tools": [
+      "get_media_credits"
+    ],
+    "contains": "Kurt Russell",
+    "dialogue": [
+      {
+        "role": "user",
+        "content": "Tell me about The Thing (1982)"
+      },
+      {
+        "role": "assistant",
+        "content": "The Thing (1982) is an Antarctic horror movie directed by John Carpenter. (TMDB)"
+      }
+    ]
+  },
+  {
+    "case": "followup_person",
+    "query": "What else did he direct?",
+    "tools": [
+      "search_people",
+      "get_person_credits"
+    ],
+    "contains": null,
+    "dialogue": [
+      {
+        "role": "user",
+        "content": "Tell me about The Thing (1982)"
+      },
+      {
+        "role": "assistant",
+        "content": "The Thing (1982) is an Antarctic horror movie directed by John Carpenter. (TMDB)"
+      }
+    ]
+  },
+  {
+    "case": "filmography_disambiguation",
+    "query": "The Evil Dead one",
+    "tools": [
+      "search_people",
+      "get_person_credits"
+    ],
+    "dialogue": [
+      {
+        "role": "user",
+        "content": "What movies has Bruce Campbell been in?"
+      },
+      {
+        "role": "assistant",
+        "content": "Which person? 1: Bruce Campbell (The Evil Dead); 2: Bruce Campbell (Johnny Got His Gun)"
+      }
+    ]
+  },
+  {
+    "case": "biography_disambiguation",
+    "query": "The first one",
+    "tools": [
+      "search_people",
+      "get_person_details"
+    ],
+    "dialogue": [
+      {
+        "role": "user",
+        "content": "Who is Bruce Campbell?"
+      },
+      {
+        "role": "assistant",
+        "content": "Which person? 1: Bruce Campbell (The Evil Dead); 2: Bruce Campbell (Johnny Got His Gun)"
+      }
+    ],
+    "contains": "Bruce Campbell"
+  },
+  {
+    "case": "remake_followup",
+    "query": "The 1982 one",
+    "tools": [
+      "search_media",
+      "get_media_credits"
+    ],
+    "dialogue": [
+      {
+        "role": "user",
+        "content": "Who directed The Thing?"
+      },
+      {
+        "role": "assistant",
+        "content": "TMDB has several possible matches (movie 1982, movie 2011). Which title/year do you mean?"
+      }
+    ]
+  },
+  {
+    "case": "cast_paging",
+    "query": "Who else?",
+    "tools": [
+      "get_media_credits"
+    ],
+    "expected_offset": 10,
+    "dialogue": [
+      {
+        "role": "user",
+        "content": "Who is in The Thing (1982)?"
+      },
+      {
+        "role": "assistant",
+        "content": "The Thing: Cast (page 1) includes Kurt Russell, Wilford Brimley. (TMDB)"
+      }
+    ]
+  }
+]
