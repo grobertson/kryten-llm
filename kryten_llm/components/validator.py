@@ -69,6 +69,8 @@ class ResponseValidator:
         response: str,
         user_message: str,
         context: dict[str, Any] | None = None,
+        *,
+        allow_repeated: bool = False,
     ) -> ValidationResult:
         """Validate response against quality criteria.
 
@@ -90,7 +92,7 @@ class ResponseValidator:
             return result
 
         # Check repetition (REQ-011)
-        if self.config.check_repetition:
+        if self.config.check_repetition and not allow_repeated:
             result = self._check_repetition(response)
             if not result.valid:
                 return result

@@ -605,3 +605,18 @@ async def test_provider_source_labels_are_normalized_to_one_application_label():
         broker=ExtendedBroker(),
     )
     assert result.content == "Its rating is 7/10. (TMDB + OMDb)"
+
+
+def test_repeated_verified_facts_bypass_only_repetition_validation():
+    from kryten_llm.components.validator import ResponseValidator
+    from kryten_llm.models.config import ValidationConfig
+
+    validator = ResponseValidator(
+        ValidationConfig(check_repetition=True, check_relevance=False, check_inappropriate=False)
+    )
+    text = "John Carpenter directed The Thing. (TMDB)"
+    assert validator.validate(text, "Who directed it?").valid
+    assert not validator.validate(text, "Who directed it?").valid
+    assert validator.validate(text, "The first one", allow_repeated=True).valid
+    assert not validator.validate("", "The first one", allow_repeated=True).valid
+    assert not validator.validate(text, "Who directed it?").valid

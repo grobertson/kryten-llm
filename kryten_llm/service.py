@@ -1315,7 +1315,19 @@ class LLMService:
             )
 
             # 9. Validate response (Phase 4 - REQ-009 through REQ-015)
-            validation = self.validator.validate(llm_response, filtered["msg"], context)
+            verified_media_reply = (
+                use_media_tools
+                and self.config.media_tools.mode == "verified"
+                and any(
+                    e.get("phase") == "call" and e.get("result", {}).get("ok") is True
+                    for e in llm_response_obj.tool_evidence or []
+                )
+            )
+            validation = (
+                self.validator.validate(llm_response, filtered["msg"], context, allow_repeated=True)
+                if verified_media_reply
+                else self.validator.validate(llm_response, filtered["msg"], context)
+            )
             if not validation.valid:
                 if self.health_monitor:
                     self.health_monitor.record_validation_failure(validation.reason or "unknown")
