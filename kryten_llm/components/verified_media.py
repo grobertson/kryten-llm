@@ -346,6 +346,51 @@ class VerifiedMediaRunner:
                 ),
             },
         ]
+        fragment = re.fullmatch(r"(?:the\s+)?(.{1,120}?)\s+one[.!?]*", self.query.strip(), re.I)
+        if fragment:
+            # A known-for/number refinement after our own person-credit page is
+            # still a person request, even if the hint is also a movie title.
+            assistant = next(
+                (m["content"] for m in reversed(dialogue) if m["role"] == "assistant"), ""
+            )
+            active = re.match(r"^([^:\n]{1,160}): credits \(page \d+\) include", assistant)
+            if active and any(
+                title_key(active[1]) in title_key(m["content"])
+                for m in dialogue
+                if m["role"] == "user"
+            ):
+                job = None
+                for prior in reversed(dialogue):
+                    if prior["role"] != "user" or title_key(active[1]) not in title_key(
+                        prior["content"]
+                    ):
+                        continue
+                    if re.search(
+                        r"\b(been in|acted in|starred|movies with|films with)\b",
+                        prior["content"],
+                        re.I,
+                    ):
+                        job = "Cast"
+                    elif re.search(r"\b(directed|direct)\b", prior["content"], re.I):
+                        job = "Director"
+                    break
+                plan = LookupPlan(
+                    media_request=True,
+                    person=active[1],
+                    person_hint=fragment[1],
+                    fields=["credits"],
+                    credit_job=job,
+                )
+                self.grounded_numbers(plan, source)
+                self.last_messages = copy.deepcopy(messages)
+                self.events.append(
+                    {
+                        "phase": "classification",
+                        "plan": plan.model_dump(),
+                        "resolution": "active_person_page",
+                    }
+                )
+                return plan
         for attempt in range(2):
             response = await self.model(
                 messages, "classify" if not attempt else "repair_plan", schema=schema, tokens=384

@@ -620,3 +620,26 @@ def test_repeated_verified_facts_bypass_only_repetition_validation():
     assert validator.validate(text, "The first one", allow_repeated=True).valid
     assert not validator.validate("", "The first one", allow_repeated=True).valid
     assert not validator.validate(text, "Who directed it?").valid
+
+
+async def test_known_for_hint_after_person_page_cannot_become_new_movie_question():
+    messages = [
+        {"role": "system", "content": "persona"},
+        {"role": "user", "content": "room"},
+        {"role": "user", "content": "What movies has Fixture Person been in?"},
+        {
+            "role": "assistant",
+            "content": "Fixture Person: credits (page 1) include Fixture Movie. (TMDB)",
+        },
+        {"role": "user", "content": "the Fixture Movie one"},
+    ]
+    result, manager, broker = await run(
+        [], query="the Fixture Movie one", broker=ExtendedBroker(), messages=messages
+    )
+    assert result.finish_reason == "verified_list"
+    assert [c.args[0] for c in broker.session.call_tool.await_args_list] == [
+        "search_people",
+        "get_person_credits",
+    ]
+    assert broker.session.call_tool.call_args.args[1]["job"] == "Cast"
+    manager.generate_response.assert_not_called()
