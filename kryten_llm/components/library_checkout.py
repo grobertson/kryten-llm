@@ -361,6 +361,15 @@ class LibraryCheckout:
             len(previous[1]) if previous else 0,
             plan.choice,
         )
+        explicit_library_request = re.search(
+            r"\b(have|has|got|get|find|search|locate|check|available|availability|library|catalog|catalogue|collection|uploaded|uploads|stock|carry|carrying|own|owned|our|we|watch|queue|enqueue|play|put|add|request)\b",
+            body,
+            re.I,
+        )
+        if not previous and not explicit_library_request:
+            # A bare title or known-for fragment belongs to factual-media dialogue,
+            # even when the classifier mistakenly calls it a new library search.
+            return None
         if plan.intent == "none" or (plan.intent == "select" and not previous):
             # Do not hijack a factual-media clarification with stale library state.
             self.selections.pop(actor.owner_key, None)

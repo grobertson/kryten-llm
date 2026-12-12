@@ -596,3 +596,12 @@ async def test_new_title_does_not_inherit_another_titles_page():
         messages=messages,
     )
     assert broker.session.call_tool.call_args.args[1]["offset"] == 0
+
+
+async def test_provider_source_labels_are_normalized_to_one_application_label():
+    result, _, _ = await run(
+        [plan(fields=["ratings"]), "Its rating is 7/10. (OMDb) (TMDB + OMDb)"],
+        query="The Thing (1982) ratings?",
+        broker=ExtendedBroker(),
+    )
+    assert result.content == "Its rating is 7/10. (TMDB + OMDb)"

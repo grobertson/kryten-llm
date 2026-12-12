@@ -773,7 +773,12 @@ class VerifiedMediaRunner:
         response = await self.model(messages, "answer")
         for attempt in range(2):
             text = re.sub(r"\s+", " ", response.content).strip()
-            text = re.sub(r"\s*\((?:Source:\s*)?TMDB\.?\)\s*$", "", text, flags=re.I).strip()
+            text = re.sub(
+                r"(?:\s*\((?:Source:\s*)?(?:TMDB|OMDb)(?:\s*\+\s*(?:TMDB|OMDb))?\.?\))+\s*$",
+                "",
+                text,
+                flags=re.I,
+            ).strip()
             speculative = any(
                 m[0].casefold() not in (self.query + json.dumps(facts)).casefold()
                 for m in re.finditer(

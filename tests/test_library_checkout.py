@@ -307,3 +307,12 @@ async def test_media_selection_without_library_choices_falls_through(workflow):
     )
     assert not await flow.handle(service, event("FaxHeadroom the first one"), proof)
     client.call.assert_not_called()
+
+
+async def test_person_known_for_fragment_is_not_a_new_library_search(workflow):
+    flow, service, proof, client = workflow
+    service.llm_manager.generate_response.return_value = LLMResponse(
+        json.dumps({"intent": "search", "query": "Evil Dead", "choice": None}), "test", "test"
+    )
+    assert not await flow.handle(service, event("FaxHeadroom the Evil Dead one"), proof)
+    client.call.assert_not_called()
