@@ -804,6 +804,132 @@ async def test_unknown_budget_falls_back_to_wikipedia_without_treating_missing_a
     assert "estimated" in manager.generate_response.call_args.args[0].messages[-1]["content"]
 
 
+class StoryBroker(WikiBroker):
+    def __init__(self, *, article_error=False, empty=False, wrong_year=False):
+        super().__init__()
+        self.article_error, self.empty, self.wrong_year = (
+            article_error,
+            empty,
+            wrong_year,
+        )
+
+    async def call(self, name, args, **kwargs):
+        result = await super().call(name, args, **kwargs)
+        data = result.structuredContent
+        if name == "search_media":
+            data["results"] = [
+                {
+                    "title": "Die Hard",
+                    "media_type": "movie",
+                    "tmdb_id": 562,
+                    "release_date": "1988-07-15",
+                }
+            ]
+        elif name == "get_media_details":
+            data["title"] = "Die Hard"
+            # The primary provider omits the holiday, but that cannot establish absence.
+            data["overview"] = "A detective fights criminals in a skyscraper."
+        elif name == "search_wikipedia":
+            data["results"] = [
+                {
+                    "page_id": 4,
+                    "title": "Die Hard (1999 film)" if self.wrong_year else "Die Hard",
+                }
+            ]
+        elif name == "get_wikipedia_article":
+            if self.article_error:
+                data = {
+                    "ok": False,
+                    "error": "upstream_unavailable",
+                    "source": "Wikipedia",
+                }
+            else:
+                data["excerpt"] = (
+                    "" if self.empty else "Plot\nThe story is set at a Christmas Eve party."
+                )
+        result.structuredContent = data
+        return result
+
+
+@pytest.mark.parametrize(
+    "query,fields,topic",
+    [
+        (
+            "Fax Headroom is Die Hard (1988) a Christmas movie?",
+            ["plot", "themes"],
+            "plot",
+        ),
+        ("Where is Die Hard (1988) set?", ["plot"], "plot"),
+        ("What themes does Die Hard (1988) explore?", ["themes"], "themes"),
+        ("Summarize Die Hard (1988) using Wikipedia", ["plot"], "plot"),
+    ],
+)
+async def test_story_questions_fetch_wikipedia_even_when_tmdb_has_a_synopsis(query, fields, topic):
+    value = LookupPlan(
+        media_request=True,
+        title="Die Hard",
+        media_type="movie",
+        year=1988,
+        fields=fields,
+    ).model_dump_json()
+    result, manager, broker = await run(
+        [
+            value,
+            "It is set at a Christmas Eve party; the Christmas-movie label is debatable.",
+        ],
+        query=query,
+        broker=StoryBroker(),
+    )
+    assert result.content.endswith("(TMDB + Wikipedia)") and len(result.content) <= 224
+    assert [c.args[0] for c in broker.session.call_tool.await_args_list] == [
+        "search_media",
+        "get_media_details",
+        "search_wikipedia",
+        "get_wikipedia_article",
+    ]
+    assert broker.session.call_tool.call_args.args[1] == {"page_id": 4, "topic": topic}
+    evidence = manager.generate_response.call_args.args[0].messages[-1]["content"]
+    assert "Christmas Eve party" in evidence and "oldid=123" in evidence
+
+
+@pytest.mark.parametrize("failure", ["article_error", "empty", "wrong_year"])
+async def test_unavailable_story_evidence_is_explicit_and_never_a_guessed_article(
+    failure,
+):
+    value = LookupPlan(
+        media_request=True, title="Die Hard", year=1988, fields=["plot"]
+    ).model_dump_json()
+    result, manager, broker = await run(
+        [value, "I couldn't verify its holiday setting in this request."],
+        query="Is Die Hard (1988) set at Christmas?",
+        broker=StoryBroker(**{failure: True}),
+    )
+    assert "Wikipedia" not in result.content
+    evidence = json.loads(manager.generate_response.call_args.args[0].messages[-1]["content"])
+    assert evidence["verified_tmdb"]["wikipedia"]["ok"] is False
+    if failure == "wrong_year":
+        assert broker.session.call_tool.await_count == 3
+
+
+async def test_capability_answer_knows_targeted_wikipedia_access_without_claiming_a_lookup():
+    result, manager, broker = await run(
+        [
+            LookupPlan(media_request=False).model_dump_json(),
+            "I can look up movie facts on Wikipedia.",
+        ],
+        query="Do you have Wikipedia access?",
+        messages=[
+            {"role": "system", "content": "Persona"},
+            {"role": "user", "content": "Do you have Wikipedia access?"},
+        ],
+    )
+    broker.session.call_tool.assert_not_awaited()
+    request = manager.generate_response.call_args.args[0]
+    assert "read-only Wikipedia" in request.messages[0]["content"]
+    assert "unless tool evidence confirms it" in request.messages[0]["content"]
+    assert result.content == "I can look up movie facts on Wikipedia."
+
+
 async def test_more_cast_retains_cast_role_instead_of_fetching_crew():
     messages = [
         {"role": "system", "content": "persona"},

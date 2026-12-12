@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Verify story settings and mixed factual/opinion classifications through Wikipedia
+  plot/theme excerpts, including Christmas-movie questions. Explain targeted
+  Wikipedia access consistently and distinguish a failed lookup from no access.
+
 ## [0.14.0] - 2026-12-11
 
 - Resolve omitted wire rank through verified admission; admit bare confirmation codes before mention filtering without ambient races. Honor runtime checkout disabling.

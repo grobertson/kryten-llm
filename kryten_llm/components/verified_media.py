@@ -49,8 +49,10 @@ class LookupPlan(BaseModel):
             "trivia",
             "budget",
             "box_office",
+            "plot",
+            "themes",
         ]
-    ] = Field(default=["overview"], max_length=16)
+    ] = Field(default=["overview"], max_length=18)
     credit_query: str | None = Field(default=None, min_length=1, max_length=160)
     credit_job: str | None = Field(default=None, min_length=1, max_length=80)
 
@@ -111,7 +113,8 @@ person (string or null, for person biography or filmography searches ONLY);
 person_hint (string or null, a supplied known-for title/department or first/second/third choice to disambiguate same-name people from dialogue);
 When answering a disambiguation follow-up, preserve the ORIGINAL question's fields and role (been in => Cast; directed => Director; who is => overview), recover the original person and role from the admitted dialogue and copy the hint from the latest question. Examples: 'the Evil Dead one' => person=Bruce Campbell, person_hint=Evil Dead; 'the first one' => person_hint=first. Never invent a hint.
 credit_query (person or character name, string or null); credit_job (TMDB role, string or null).
-fields also supports ratings (IMDb/Rotten Tomatoes/Metacritic scores), production (making-of, filming, development), trivia (behind-the-scenes facts), budget (cost to make/produce), box_office (gross/ticket revenue).
+fields also supports ratings (IMDb/Rotten Tomatoes/Metacritic scores), production (making-of, filming, development), trivia (behind-the-scenes facts), budget (cost to make/produce), box_office (gross/ticket revenue), plot (story details, setting, when/where the story takes place), themes (interpretation, cultural context and disputed classifications).
+Questions combining opinion or classification with verifiable story facts are media_request=true. 'Is Die Hard (1988) a Christmas movie?' requests plot and themes, title=Die Hard, year=1988. 'Is it set at Christmas?' requests plot. Do not dismiss these as ordinary opinions or rely only on TMDB overview/genres. Plot and themes use Wikipedia evidence, even if TMDB has an overview. An explicit Wikipedia request about a title must include the relevant article field; use plot for a general article summary. Questions about your lookup capabilities without a title are ordinary chat.
 'What did it cost to make?' requests budget, never ordinary chat. 'How much did it make?' requests box_office. Production and trivia require verified article evidence, never model memory.
 Use only titles and years/numbers actually supplied in the latest question, this person's admitted dialogue, or trusted_current_media.
 use_current_media is a required boolean: true only when this question refers to current playback; otherwise false.
@@ -177,6 +180,22 @@ class VerifiedMediaRunner:
                 await self.check()
             if self.nonmedia:
                 # Ordinary conversation retains its existing provider timeout and request.
+                capabilities = (
+                    "\nThe configured media workflow can attempt read-only Wikipedia article "
+                    "search and selected excerpts for movie/TV facts, alongside TMDB and OMDb. "
+                    "This is targeted article access, separate from general web browsing. "
+                    "Do not claim you lack Wikipedia access just because you lack a browser. "
+                    "Do not claim a lookup succeeded unless tool evidence confirms it; "
+                    "an individual failed request does not establish permanent lack of access."
+                )
+                messages = copy.deepcopy(request.messages) if request.messages else None
+                if messages:
+                    messages[0]["content"] += capabilities
+                request = replace(
+                    request,
+                    system_prompt=request.system_prompt + capabilities,
+                    messages=messages,
+                )
                 result = await manager.generate_response(request)
                 await self.check()
                 if result:
@@ -745,8 +764,15 @@ class VerifiedMediaRunner:
                     args["job"] = plan.credit_job
                 _, credits = await self.call("get_media_credits", args, plan)
                 facts["credits"] = credits
-            wiki_fields = set(plan.fields) & {"production", "trivia", "budget", "box_office"}
-            needs_wiki = bool(wiki_fields & {"production", "trivia"}) or any(
+            wiki_fields = set(plan.fields) & {
+                "plot",
+                "themes",
+                "production",
+                "trivia",
+                "budget",
+                "box_office",
+            }
+            needs_wiki = bool(wiki_fields & {"plot", "themes", "production", "trivia"}) or any(
                 not facts.get(k) for k in wiki_fields
             )
             if wiki_fields and needs_wiki:
@@ -801,7 +827,16 @@ class VerifiedMediaRunner:
             if len(rows) != 1:
                 return {"ok": False, "error": "article_ambiguous_or_missing"}
             topic = next(
-                k for k in ("production", "trivia", "budget", "box_office") if k in plan.fields
+                k
+                for k in (
+                    "plot",
+                    "themes",
+                    "production",
+                    "trivia",
+                    "budget",
+                    "box_office",
+                )
+                if k in plan.fields
             )
             if set(plan.fields) & {"production", "trivia"}:
                 if re.search(r"\b(filmed|filming|shoot|shot|locations?)\b", self.query, re.I):
@@ -809,8 +844,12 @@ class VerifiedMediaRunner:
                 elif re.search(r"\b(effects|creatures?|practical)\b", self.query, re.I):
                     topic = "effects"
             _, excerpt = await self.call(
-                "get_wikipedia_article", {"page_id": rows[0]["page_id"], "topic": topic}, plan
+                "get_wikipedia_article",
+                {"page_id": rows[0]["page_id"], "topic": topic},
+                plan,
             )
+            if not str(excerpt.get("excerpt") or "").strip():
+                return {**excerpt, "ok": False, "error": "relevant_sections_missing"}
             return excerpt
         except VerificationError:
             return {"ok": False, "error": "article_unavailable"}
@@ -966,11 +1005,25 @@ class VerifiedMediaRunner:
                         "admitted_dialogue": self.dialogue(12000),
                         "requested_fields": plan.fields,
                         "verified_tmdb": facts,
+                        "response_requirements": (
+                            f"One plain-text sentence: target 140, maximum {limit} characters. "
+                            "Answer only the question; no source label or unrelated plot details."
+                        ),
                     },
                     ensure_ascii=False,
                 ),
             },
         ]
+        messages[0]["content"] += (
+            " Wikipedia access is available through this workflow when its tools are discovered; "
+            "do not claim you have no access because a fact is missing from TMDB. "
+            "A missing TMDB synopsis detail or genre is not evidence that a story lacks it. "
+            "For classification/opinion questions, state the verified story basis first and "
+            "qualify the interpretation. Do not claim consensus or dispute unless the excerpt "
+            "says so. A Christmas setting alone does not establish universal "
+            "agreement that a film is a Christmas movie. If an article lookup failed or returned "
+            "no relevant excerpt, say that detail could not be verified in this request."
+        )
         response = await self.model(messages, "answer")
         for attempt in range(2):
             text = re.sub(r"\s+", " ", response.content).strip()
@@ -994,6 +1047,14 @@ class VerifiedMediaRunner:
                 messages[0][
                     "content"
                 ] += f"\nThe previous draft violated length, formatting or factual-only requirements. Return at most {limit} characters, plain text, ONLY requested verified facts. Remove speculation and jokes."
+                payload = json.loads(messages[-1]["content"])
+                payload["previous_draft"] = text
+                payload["rewrite_instruction"] = (
+                    "Rewrite previous_draft as ONE sentence under 140 characters. "
+                    "Keep the direct answer and its verified basis; omit all other details. "
+                    "Do not add a source label."
+                )
+                messages[-1]["content"] = json.dumps(payload, ensure_ascii=False)
                 response = await self.model(messages, "shorten")
         self.events.append({"phase": "workflow", "status": "reply_limit"})
         # A complete verified sentence is more useful than a length error.
