@@ -31,3 +31,11 @@ Image: `localhost/kryten-checkout-llm:20261211-v3`. Evidence and the prior launc
 are retained under pilot `build-library-followups-v3/`. The stopped v2 container
 is retained for rollback. Intent/tool logs include source IDs and operation/status
 only, without credentials, balances or raw chat content.
+
+
+Live Channel-Z validation passed all five steps: natural availability question,
+bare `1` selection, bare `queue it`, cancellation and status. Each received exactly
+one reply within 224 characters. Selection, queue quote, cancel and status took
+under one second to receive a response (the helper also waits five seconds for
+any duplicate replies). The quote was cancelled; no confirmation was sent and no
+production test charge was made. All ten pilot containers passed readiness.
