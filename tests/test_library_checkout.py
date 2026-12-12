@@ -298,3 +298,12 @@ async def test_opinions_and_conversation_fall_through_without_tools(workflow, me
     )
     assert not await flow.handle(service, event(message), proof)
     client.call.assert_not_called()
+
+
+async def test_media_selection_without_library_choices_falls_through(workflow):
+    flow, service, proof, client = workflow
+    service.llm_manager.generate_response.return_value = LLMResponse(
+        json.dumps({"intent": "select", "query": None, "choice": 1}), "test", "test"
+    )
+    assert not await flow.handle(service, event("FaxHeadroom the first one"), proof)
+    client.call.assert_not_called()

@@ -310,7 +310,8 @@ class LibraryCheckout:
             'Examples: got any Blade Runner? => {"intent":"search","query":"Blade Runner","choice":null}; '
             'could you put Blade Runner on? => {"intent":"queue","query":"Blade Runner","choice":null}; '
             'top 3 movies? => {"intent":"none","query":null,"choice":null}. '
-            "choice must be null when no previous choices are supplied."
+            "choice must be null when no previous choices are supplied. A bare selection or "
+            "clarification without supplied library choices is none; it may belong to another tool."
         )
         request = LLMRequest(
             system_prompt=prompt,
@@ -360,7 +361,9 @@ class LibraryCheckout:
             len(previous[1]) if previous else 0,
             plan.choice,
         )
-        if plan.intent == "none":
+        if plan.intent == "none" or (plan.intent == "select" and not previous):
+            # Do not hijack a factual-media clarification with stale library state.
+            self.selections.pop(actor.owner_key, None)
             return None
         wants_queue = plan.intent == "queue" or bool(
             re.search(r"\b(queue|enqueue|play|add)\b", message, re.I)
