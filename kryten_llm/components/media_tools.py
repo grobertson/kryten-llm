@@ -28,6 +28,8 @@ EXTENDED_NAMES = {
     "get_person_credits",
     "search_omdb",
     "get_omdb_details",
+    "search_wikipedia",
+    "get_wikipedia_article",
 }
 POLICY = (
     "\n\nYou may use read-only TMDB media tools for concrete movie/TV facts. "
@@ -168,6 +170,7 @@ class MediaToolRunner:
         query: str,
         context_budget: int,
         fence: Callable[[], Awaitable[bool]],
+        playback_fence: Callable[[], Awaitable[bool]] | None = None,
     ) -> LLMResponse | None:
         if self.options.mode == "verified":
             from kryten_llm.components.verified_media import VerifiedMediaRunner
@@ -175,7 +178,12 @@ class MediaToolRunner:
             return cast(
                 LLMResponse | None,
                 await VerifiedMediaRunner(self.options, self.client).generate(
-                    manager, request, query=query, context_budget=context_budget, fence=fence
+                    manager,
+                    request,
+                    query=query,
+                    context_budget=context_budget,
+                    fence=fence,
+                    playback_fence=playback_fence,
                 ),
             )
         evidence: list[dict] = []

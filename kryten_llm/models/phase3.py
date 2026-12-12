@@ -69,6 +69,8 @@ class LLMRequest:
     """Explicit reconstructed roles. Fresh context is supplied once, not saved as dialogue."""
     tools: Optional[List[dict]] = None
     tool_choice: Optional[str] = None
+    current_media: Optional[dict] = None
+    """Trusted playback metadata for lookup grounding; never other users' chat."""
 
 
 @dataclass

@@ -197,6 +197,12 @@ class LibraryCheckout:
             and not self.accepts_followup(event, bot)
         ):
             return False
+        from .playback_grounding import current_media_query
+
+        if current_media_query(message) and not re.search(
+            r"\b(queue|enqueue|play|put|add)\b", message, re.I
+        ):
+            return False
         # Fresh live registered events only. Ignore bot, replay and erasure state.
         now = time.time()
         if (

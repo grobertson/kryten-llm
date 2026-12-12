@@ -1024,6 +1024,18 @@ class LLMService:
                 ),
                 provider_list=_provider_list,  # Sprint 15: tier routing (REQ-315)
             )
+            from kryten_llm.components.playback_grounding import playback_snapshot
+
+            playback_video = self.context_manager.current_video
+            llm_request.current_media = playback_snapshot(
+                {"title": playback_video.title}
+                if playback_video is not None and self.config.context.include_video_context
+                else None
+            )
+
+            async def playback_fence():
+                return self.context_manager.current_video is playback_video
+
             conversation_evidence = {"mode": "off"}
             if (
                 sessions is not None
@@ -1164,6 +1176,7 @@ class LLMService:
                     query=trigger_result.cleaned_message or filtered["msg"],
                     context_budget=self.config.context.context_window_chars,
                     fence=tool_fence,
+                    playback_fence=playback_fence,
                 )
                 if not await tool_fence():
                     return
@@ -1319,7 +1332,8 @@ class LLMService:
                 use_media_tools
                 and self.config.media_tools.mode == "verified"
                 and any(
-                    e.get("phase") == "call" and e.get("result", {}).get("ok") is True
+                    (e.get("phase") == "call" and e.get("result", {}).get("ok") is True)
+                    or (e.get("phase") == "playback" and e.get("status") == "verified")
                     for e in llm_response_obj.tool_evidence or []
                 )
             )

@@ -77,6 +77,8 @@ async def run(
     fence=None,
     options=None,
     messages=None,
+    current_media=None,
+    playback_fence=None,
 ):
     manager = SimpleNamespace(
         generate_response=AsyncMock(side_effect=[response(x) for x in outputs])
@@ -87,10 +89,11 @@ async def run(
         client=broker,
     ).generate(
         manager,
-        LLMRequest("Persona", query, messages=messages),
+        LLMRequest("Persona", query, messages=messages, current_media=current_media),
         query=query,
         context_budget=12000,
         fence=fence or AsyncMock(return_value=True),
+        playback_fence=playback_fence,
     )
     return result, manager, broker
 
@@ -643,3 +646,186 @@ async def test_known_for_hint_after_person_page_cannot_become_new_movie_question
     ]
     assert broker.session.call_tool.call_args.args[1]["job"] == "Cast"
     manager.generate_response.assert_not_called()
+
+
+async def test_explicit_playback_uses_trusted_title_and_year_without_room_chat():
+    current = {
+        "title": "The Thing",
+        "year": 1982,
+        "display_title": "RiffTrax Presents: The Thing (1982)",
+    }
+    result, manager, broker = await run(
+        [plan(fields=["credits"], credit_job="Director"), "Fixture Director directed it."],
+        query="Who directed this movie?",
+        current_media=current,
+    )
+    assert broker.session.call_tool.call_args_list[0].args[1]["query"] == "The Thing"
+    payload = json.loads(
+        manager.generate_response.call_args_list[0].args[0].messages[-1]["content"]
+    )
+    assert payload["trusted_current_media"] == current
+    assert result.content.endswith("(TMDB)")
+
+
+async def test_current_media_overrides_old_dialogue_topic():
+    old = LookupPlan(
+        media_request=True, title="Other Film", year=2011, fields=["credits"]
+    ).model_dump_json()
+    messages = [
+        {"role": "system", "content": "persona"},
+        {"role": "user", "content": "OtherUser says Wrong Film (2000)"},
+        {"role": "user", "content": "Tell me about Other Film (2011)"},
+        {"role": "assistant", "content": "Other Film (2011) is a film."},
+        {"role": "user", "content": "Who is in this movie?"},
+    ]
+    result, _, broker = await run(
+        [old, "Fixture cast."],
+        query="Who is in this movie?",
+        messages=messages,
+        current_media={"title": "The Thing", "year": 1982, "display_title": "The Thing (1982)"},
+    )
+    assert broker.session.call_tool.call_args_list[0].args[1] == {
+        "query": "The Thing",
+        "media_type": "any",
+        "year": 1982,
+    }
+
+
+async def test_playback_change_during_lookup_cancels_answer():
+    active = True
+    broker = Broker()
+    original = broker.call
+
+    async def changed(name, args, **kwargs):
+        nonlocal active
+        result = await original(name, args, **kwargs)
+        active = False
+        return result
+
+    broker.session.call_tool.side_effect = changed
+    result, _, _ = await run(
+        [plan()],
+        query="Tell me about this movie",
+        current_media={"title": "The Thing", "year": 1982, "display_title": "The Thing (1982)"},
+        broker=broker,
+        playback_fence=AsyncMock(side_effect=lambda: active),
+    )
+    assert result is None
+    assert broker.session.call_tool.await_count == 1
+
+
+async def test_plain_dialogue_pronoun_does_not_switch_to_playing_movie():
+    messages = [
+        {"role": "system", "content": "persona"},
+        {"role": "user", "content": "room"},
+        {"role": "user", "content": "Tell me about The Thing (1982)"},
+        {"role": "assistant", "content": "A film."},
+        {"role": "user", "content": "Who directed it?"},
+    ]
+    result, _, broker = await run(
+        [plan(), "Fixture Director."],
+        query="Who directed it?",
+        messages=messages,
+        current_media={"title": "Other Film", "year": 2011, "display_title": "Other Film (2011)"},
+    )
+    assert broker.session.call_tool.call_args_list[0].args[1]["query"] == "The Thing"
+
+
+async def test_current_title_answer_uses_room_metadata_without_a_model_guess():
+    result, manager, broker = await run(
+        [],
+        query="What are we watching?",
+        current_media={
+            "title": "The Thing",
+            "year": 1982,
+            "display_title": "RiffTrax Presents: The Thing (1982)",
+        },
+    )
+    assert result.content == "Room title: RiffTrax Presents: The Thing (1982)"
+    manager.generate_response.assert_not_called()
+    broker.session.call_tool.assert_not_called()
+
+
+class WikiBroker(ExtendedBroker):
+    @asynccontextmanager
+    async def connect(self):
+        async with super().connect() as (session, tools):
+            yield session, tools + [
+                {"function": {"name": n, "parameters": {"type": "object"}}}
+                for n in ("search_wikipedia", "get_wikipedia_article")
+            ]
+
+    async def call(self, name, args, **kwargs):
+        if name == "search_wikipedia":
+            data = {
+                "ok": True,
+                "source": "Wikipedia",
+                "results": [{"page_id": 4, "title": "The Thing (1982 film)"}],
+            }
+        elif name == "get_wikipedia_article":
+            data = {
+                "ok": True,
+                "source": "Wikipedia",
+                "revision_id": 123,
+                "source_url": "https://en.wikipedia.org/w/index.php?oldid=123",
+                "excerpt": "Production\nPractical effects were used.",
+                "financial_summary": {"budget": "US$15 million (estimated)"},
+            }
+        else:
+            return await super().call(name, args, **kwargs)
+        return SimpleNamespace(isError=False, structuredContent=data)
+
+
+async def test_wikipedia_production_uses_searched_article_id_and_attributes_source():
+    result, manager, broker = await run(
+        [plan(fields=["production"]), "Practical effects were used. (Wikipedia)"],
+        query="The Thing (1982) production facts?",
+        broker=WikiBroker(),
+    )
+    assert result.content == "Practical effects were used. (TMDB + Wikipedia)"
+    assert [c.args[0] for c in broker.session.call_tool.call_args_list] == [
+        "search_media",
+        "get_media_details",
+        "search_wikipedia",
+        "get_wikipedia_article",
+    ]
+    assert broker.session.call_tool.call_args.args[1] == {"page_id": 4, "topic": "production"}
+    assert "oldid=123" in manager.generate_response.call_args.args[0].messages[-1]["content"]
+
+
+async def test_unknown_budget_falls_back_to_wikipedia_without_treating_missing_as_zero():
+    result, manager, broker = await run(
+        [plan(fields=["budget"]), "Its estimated budget was US$15 million."],
+        query="What did The Thing (1982) cost to make?",
+        broker=WikiBroker(),
+    )
+    assert result.content.endswith("(TMDB + Wikipedia)")
+    assert broker.session.call_tool.call_args.args[1]["topic"] == "budget"
+    assert "estimated" in manager.generate_response.call_args.args[0].messages[-1]["content"]
+
+
+async def test_more_cast_retains_cast_role_instead_of_fetching_crew():
+    messages = [
+        {"role": "system", "content": "persona"},
+        {"role": "user", "content": "room"},
+        {"role": "user", "content": "Who is in The Thing (1982)?"},
+        {"role": "assistant", "content": "The Thing: Cast (page 1) includes Fixture Actor. (TMDB)"},
+        {"role": "user", "content": "more"},
+    ]
+    result, _, broker = await run(
+        [plan(fields=["credits"]), "Other cast."], query="more", messages=messages
+    )
+    assert broker.session.call_tool.call_args.args[1]["job"] == "Cast"
+    assert broker.session.call_tool.call_args.args[1]["offset"] == 10
+
+
+async def test_semantic_playback_reference_can_use_separate_snapshot_without_keyword_gate():
+    value = LookupPlan(
+        media_request=True, use_current_media=True, title="The Thing", year=1982
+    ).model_dump_json()
+    result, _, broker = await run(
+        [value, "The Thing (1982)."],
+        query="Which picture is on?",
+        current_media={"title": "The Thing", "year": 1982, "display_title": "The Thing (1982)"},
+    )
+    assert broker.session.call_tool.call_args_list[0].args[1]["query"] == "The Thing"

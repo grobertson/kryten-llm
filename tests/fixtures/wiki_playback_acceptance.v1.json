@@ -1,0 +1,125 @@
+[
+  {
+    "case": "current_identity",
+    "query": "What are we watching?",
+    "video": {
+      "title": "RiffTrax Presents: Presents: The Thing (1982)"
+    },
+    "tools": [],
+    "contains": "The Thing"
+  },
+  {
+    "case": "current_director",
+    "query": "Who directed this movie?",
+    "video": {
+      "title": "RiffTrax Presents: Presents: The Thing (1982)"
+    },
+    "tools": [
+      "get_media_credits"
+    ],
+    "contains": "John Carpenter"
+  },
+  {
+    "case": "current_budget",
+    "query": "What did this movie cost to make?",
+    "video": {
+      "title": "The Thing (1982)"
+    },
+    "tools": [
+      "get_media_details"
+    ],
+    "contains": "15"
+  },
+  {
+    "case": "box_office",
+    "query": "How much did The Thing (1982) make at the box office?",
+    "tools": [
+      "get_media_details"
+    ]
+  },
+  {
+    "case": "production",
+    "query": "Tell me a production fact about The Thing (1982)",
+    "tools": [
+      "search_wikipedia",
+      "get_wikipedia_article"
+    ]
+  },
+  {
+    "case": "trivia",
+    "query": "Any behind-the-scenes trivia about Blade Runner (1982)?",
+    "tools": [
+      "get_wikipedia_article"
+    ]
+  },
+  {
+    "case": "filming",
+    "query": "Where was this movie filmed?",
+    "video": {
+      "title": "The Thing (1982)"
+    },
+    "tools": [
+      "get_wikipedia_article"
+    ]
+  },
+  {
+    "case": "wiki_budget_fallback",
+    "query": "What did The Thing (1982) cost to make?",
+    "force_missing_budget": true,
+    "tools": [
+      "get_wikipedia_article"
+    ],
+    "contains": "15"
+  },
+  {
+    "case": "year_only_unknown",
+    "query": "Who directed this movie?",
+    "video": {
+      "title": "(2015)"
+    },
+    "tools": [],
+    "clarification": true
+  },
+  {
+    "case": "explicit_current_over_old_dialogue",
+    "query": "Who directed this movie?",
+    "video": {
+      "title": "The Thing (1982)"
+    },
+    "dialogue": [
+      {
+        "role": "user",
+        "content": "Tell me about Alien (1979)"
+      },
+      {
+        "role": "assistant",
+        "content": "Alien (1979) is directed by Ridley Scott."
+      }
+    ],
+    "tools": [
+      "get_media_credits"
+    ],
+    "contains": "John Carpenter"
+  },
+  {
+    "case": "dialogue_pronoun_over_current",
+    "query": "What did it cost to make?",
+    "video": {
+      "title": "Alien (1979)"
+    },
+    "dialogue": [
+      {
+        "role": "user",
+        "content": "Tell me about The Thing (1982)"
+      },
+      {
+        "role": "assistant",
+        "content": "The Thing (1982) is directed by John Carpenter."
+      }
+    ],
+    "tools": [
+      "get_media_details"
+    ],
+    "contains": "15"
+  }
+]
