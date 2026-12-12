@@ -678,6 +678,8 @@ class LLMService:
                     code
                     and any(c.isdigit() for c in code)
                     and not live.address.search(event.message)
+                ) or self._library_checkout.accepts_followup(
+                    event, self.config.personality.character_name
                 )
 
             # Distinct sources can deliberately repeat text. Keep the shadow
@@ -1130,7 +1132,9 @@ class LLMService:
                     looks_like_media_query,
                 )
 
-                if looks_like_media_query(trigger_result.cleaned_message or filtered["msg"]):
+                if self.config.media_tools.mode == "verified" or looks_like_media_query(
+                    trigger_result.cleaned_message or filtered["msg"]
+                ):
                     tool_fence = await bind_media_fence(
                         live,
                         observation,
