@@ -32,10 +32,10 @@ Replies remain bounded to the configured public message limit.
 
 ## Validation and artifacts
 
-Automated media/MCP tests: 79 passed, 1 skipped. Full LLM suite: 1216 passed,
-30 skipped, 14 deselected; the additional cross-tool checkout regression passed
-in the targeted 29-test checkout run. Changed-module Ruff and two-module typing
-checks passed. Gitleaks scans passed on staged changes.
+Automated media/MCP/checkout acceptance tests: 110 passed, 1 skipped, followed
+by additional repetition/topic regression tests. Final full LLM suite: 1221 passed,
+30 skipped, 14 deselected. Changed-module Ruff and three-module
+typing checks passed. Gitleaks scans passed on staged changes.
 
 Final private acceptance used the actual warm Gemma model and real TMDB/OMDb
 through an isolated MCP server: 21/21 cases passed. Coverage includes director,
@@ -45,12 +45,12 @@ follow-ups, known-for/ordinal person selection, remake-year selection and next-p
 cast. Clarification is an expected result when the real API has same-name people.
 No production purchase was confirmed or charged.
 
-Runtime sources: ecosystem `72c9c69`, LLM `9d816ed`. MCP package is `0.3.0`; LLM
+Runtime sources: ecosystem `72c9c69`, LLM `8e3dca0`. MCP package is `0.3.0`; LLM
 remains `0.14.0`. Local wheels/images were built without publishing to PyPI.
 Images:
 
 - `localhost/kryten-media-mcp:acceptance-v3-20261212`
-- `localhost/kryten-v2-pilot:media-acceptance-v4-20261212`
+- `localhost/kryten-v2-pilot:media-acceptance-v7-20261212`
 
 Protected evidence, wheel hashes, build logs and original launcher/media environment:
 
@@ -59,9 +59,25 @@ Protected evidence, wheel hashes, build logs and original launcher/media environ
 ```
 
 `real-model-acceptance-final.jsonl` records the private corpus and
-`live-media.log` records public validation. Runtime configuration was preserved;
+`live-media.log`, `live-media-retest.log` and `live-media-final.log` record public validation.
+The first live pass exposed a known-for fragment misrouted as a library search,
+and the retest exposed suppression of an identical verified filmography by the
+ordinary repetition validator. Regression fixes require inventory intent or
+active library choices before entering library search, normalize source labels,
+exempt only fresh successful verified tool replies from repetition filtering, and
+retain a person-credit topic deterministically when a known-for fragment follows
+that person's result page. `live-person-final.log` records that final regression check.
+Length, relevance/content validation and request rate limits remain active. Runtime configuration was preserved;
 only the media environment gained the OMDb credential. Prior LLM/media containers
 remain stopped for rollback. Disable the new instances before restoring the backed-up
 launcher/environment and previous images; never run duplicate chat consumers.
 The separate library adapter, payment owners, personality and memory databases
 were not redeployed by this change.
+
+
+Final live results: director lookup, cast follow-up, positive membership and OMDb
+ratings passed. The final person retest asked which Bruce Campbell, then resolved
+`the Evil Dead one` to his filmography, with exactly one reply per turn within 224
+characters. The prior retest confirmed one normalized source label for ratings.
+All ten pilot containers passed readiness. The private corpus remains a
+representative acceptance set, not a guarantee for every possible phrasing.
