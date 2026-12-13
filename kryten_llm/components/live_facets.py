@@ -435,9 +435,12 @@ class LiveFacets:
                     self.route.room_id,
                 )
                 await asyncio.wait_for(self._score_shadow(), timeout=20)
-            except Exception:
+            except Exception as error:
                 self.ambient_counters["shadow_failed"] += 1
-                logger.warning("Passive affect shadow batch unavailable; no affect applied")
+                logger.warning(
+                    "Passive affect shadow batch unavailable (%s); no affect applied",
+                    type(error).__name__,
+                )
 
     async def _score_shadow(self) -> None:
         options = self.options.ambient_relationships
@@ -604,10 +607,13 @@ class LiveFacets:
         try:
             # Keep familiarity independent of semantic scoring availability.
             scored = await asyncio.wait_for(self._score_direct(lease), timeout=15)
-        except Exception:
+        except Exception as error:
             if await self._erasure_blocks(lease.user_id, item.timestamp):
                 raise ValueError("Direct contact is waiting for erasure")
-            logger.warning("Direct Observer unavailable; recording bounded contact only")
+            logger.warning(
+                "Direct Observer unavailable (%s); recording bounded contact only",
+                type(error).__name__,
+            )
             return Score({}, exposure=contact, relationship_only=True)
         if await self._erasure_blocks(lease.user_id, item.timestamp):
             raise ValueError("Direct contact is waiting for erasure")
@@ -693,7 +699,11 @@ class LiveFacets:
                     "frustrated. Thanks alone need not increase empathic attention; distinguish "
                     "appreciation from a present need for care. "
                     "Add one short causal reason for each proposed facet. Omit unclear facets. "
-                    "Return one JSON object and use the enum strings exactly."
+                    "Return one JSON object and use the enum strings exactly. "
+                    "Do not return absolute values or a changes/new_value object. "
+                    "The complete required output JSON schema follows (also applies when the "
+                    "server does not enforce response_format): "
+                    + json.dumps(schema, separators=(",", ":"))
                 ),
                 user_prompt=json.dumps(
                     {
@@ -716,6 +726,8 @@ class LiveFacets:
         )
         if value is None:
             raise ValueError("Observer did not return a score")
+        if getattr(value, "finish_reason", None) == "length":
+            raise ValueError("Observer score was truncated")
         content = value.content
         assessment = Assessment.model_validate_json(
             content[content.index("{") : content.rindex("}") + 1]

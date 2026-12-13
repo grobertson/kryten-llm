@@ -68,7 +68,9 @@ def passive_request(character: str, messages: list[dict]) -> LLMRequest:
             "telling somebody they are unwelcome is exclusionary toward a person; praising "
             "an actor's dramatic threat is quoted_or_fiction toward fiction. "
             "Software determines positive/negative change from the behavior label. "
-            "Return exactly the supplied JSON schema."
+            "Return exactly the supplied JSON schema, even when the server does not enforce "
+            "response_format. The complete required output JSON schema is: "
+            + json.dumps(schema, separators=(",", ":"))
         ),
         user_prompt=json.dumps({"messages": messages}, ensure_ascii=False),
         max_tokens=768,

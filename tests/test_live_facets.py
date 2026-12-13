@@ -180,6 +180,14 @@ async def test_named_levels_translate_to_bounded_changes():
     ]
     assert schema["$defs"]["FacetProposal"]["properties"]["key"]["enum"] == ["mental_clarity"]
     assert {"warmth", "ease"} <= set(schema["required"])
+    import json
+
+    request = worker.model.generate_response.call_args.args[0]
+    assert json.loads(request.system_prompt.split("enforce response_format): ")[1]) == schema
+    worker.model.generate_response.return_value.finish_reason = "length"
+    with pytest.raises(ValueError, match="truncated"):
+        await worker._score_direct(lease)
+    worker.model.generate_response.return_value.finish_reason = "stop"
     worker.model.generate_response.return_value.content = (
         '{"facets":[{"key":"mental_clarity","change":"small increase"},'
         '{"key":"mental_clarity","change":"moderate increase"}],'
